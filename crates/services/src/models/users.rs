@@ -3,10 +3,12 @@ pub struct AuthenticateDto {
     pub token: String,
 }
 
+pub type UserId = u64;
+
 #[derive(Debug)]
 pub struct UserDto {
     /// ID of the user
-    pub id: u64,
+    pub id: UserId,
     /// Username of the user
     pub username: String,
     /// Email of the user

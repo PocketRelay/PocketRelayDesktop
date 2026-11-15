@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::models::users::{AuthenticateDto, UserDto};
 
 /// Service for user data

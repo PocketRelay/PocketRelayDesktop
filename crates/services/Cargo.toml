@@ -1,0 +1,13 @@
+[package]
+name = "pocket-relay-desktop-services"
+version = "0.0.0"
+description = "Pocket Relay Desktop app services"
+
+edition.workspace = true
+license.workspace = true
+keywords.workspace = true
+authors.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+anyhow.workspace = true

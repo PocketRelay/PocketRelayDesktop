@@ -5072,11 +5072,13 @@ name = "pocket-relay-desktop-app"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "directories",
  "gpui-kit",
  "log-panics",
  "parking_lot 0.13.0",
  "pocket-relay-desktop-server",
+ "pocket-relay-desktop-services",
  "rfd",
  "serde",
  "serde_json",
@@ -5129,6 +5131,7 @@ dependencies = [
  "pocket-relay-desktop-blaze-networking",
  "pocket-relay-desktop-client-rpc",
  "pocket-relay-desktop-core",
+ "pocket-relay-desktop-services",
  "serde",
  "serde_json",
  "tarpc",
@@ -5138,6 +5141,14 @@ dependencies = [
  "tower",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "pocket-relay-desktop-services"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
 ]
 
 [[package]]

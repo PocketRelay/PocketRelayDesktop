@@ -1,11 +1,16 @@
+use std::sync::Arc;
+
 use anyhow::Context;
 use gpui_kit::component::{Theme, ThemeMode, TitleBar};
 use gpui_kit::*;
 use pocket_relay_desktop_server::services::Services;
+use pocket_relay_desktop_server::services::blaze::BlazeServerDependencies;
 use pocket_relay_desktop_server::services::rpc::RpcServer;
+use pocket_relay_desktop_services::services::users::UsersService;
 
 use crate::config::{Config, load_config_from_path, save_rpc_state};
 use crate::screens::app::AppScreen;
+use crate::services::DummyUsersService;
 use crate::state::config::ConfigState;
 use crate::utils::gpui_tokio::{Tokio, init_tokio};
 use crate::utils::logging;
@@ -13,6 +18,7 @@ use crate::utils::paths::get_project_dirs;
 
 pub mod config;
 pub mod screens;
+pub mod services;
 pub mod state;
 pub mod utils;
 
@@ -23,6 +29,12 @@ fn init_theme(cx: &mut App) {
     // Move the notifications to the bottom right
     let theme = Theme::global_mut(cx);
     theme.notification.placement = Anchor::BottomRight;
+}
+
+fn init_user_service() -> Arc<dyn UsersService> {
+    // TODO: In future this would use an actual implementation that interacts with the
+    // remote user service
+    Arc::new(DummyUsersService)
 }
 
 fn main() -> anyhow::Result<()> {
@@ -45,8 +57,10 @@ fn main() -> anyhow::Result<()> {
             async move { load_config_from_path(&read_config_path).await },
         );
 
+        let users_service = init_user_service();
+        let blaze_dependencies = BlazeServerDependencies { users_service };
 
-        let services = Tokio::block_on(cx, Services::start());
+        let services = Tokio::block_on(cx, Services::start(blaze_dependencies));
         let services = match services {
             Ok(value) => value,
             Err(error) => {
@@ -61,6 +75,7 @@ fn main() -> anyhow::Result<()> {
                 return;
             }
         };
+
 
         let rpc_service = Tokio::block_on(cx, RpcServer::start(services));
         let rpc_service = match rpc_service {
@@ -78,7 +93,6 @@ fn main() -> anyhow::Result<()> {
             }
         };
 
-
         let config = match config {
             Ok(value) => value,
             Err(error) => {
@@ -86,6 +100,7 @@ fn main() -> anyhow::Result<()> {
                 Config::default()
             }
         };
+
         dbg!(&config_path, &config);
 
         if let Some(game_executable) = config.game_executable.clone() {

@@ -12,6 +12,7 @@ authors.workspace = true
 pocket-relay-desktop-core.workspace = true
 pocket-relay-desktop-blaze-networking.workspace = true
 pocket-relay-desktop-client-rpc.workspace = true
+pocket-relay-desktop-services.workspace = true
 
 tdf.workspace = true
 bytes.workspace = true

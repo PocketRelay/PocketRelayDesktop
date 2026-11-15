@@ -1,8 +1,12 @@
 use crate::{
-    blaze::session::{Session, SessionLink},
+    blaze::{
+        routes::router,
+        session::{Session, SessionLink},
+    },
     services::{ServiceHandle, any_tcp_listener},
 };
 use pocket_relay_desktop_blaze_networking::{BlazeRouter, BlazeRouterBuilder};
+use pocket_relay_desktop_services::services::users::UsersService;
 use std::sync::Arc;
 use tokio::net::TcpListener;
 
@@ -12,11 +16,16 @@ pub struct BlazeServer {
     router: Arc<BlazeRouter<SessionLink>>,
 }
 
+pub struct BlazeServerDependencies {
+    pub users_service: Arc<dyn UsersService>,
+}
+
 impl BlazeServer {
-    pub async fn start() -> anyhow::Result<ServiceHandle> {
+    pub async fn start(dependencies: BlazeServerDependencies) -> anyhow::Result<ServiceHandle> {
         let (listener, addr) = any_tcp_listener().await?;
 
-        let router = BlazeRouterBuilder::new()
+        let router = router()
+            .extension(dependencies.users_service)
             // TODO: Actually setup routes
             .build();
 

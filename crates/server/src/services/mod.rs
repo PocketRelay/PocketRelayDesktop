@@ -4,11 +4,15 @@ use anyhow::Context;
 use tokio::{net::TcpListener, task::AbortHandle};
 
 use crate::{
-    services::{blaze::BlazeServer, http::HttpServer, redirector::RedirectorServer},
+    services::{
+        blaze::{BlazeServer, BlazeServerDependencies},
+        http::HttpServer,
+        redirector::RedirectorServer,
+    },
     utils::addr::any_localhost,
 };
 
-mod blaze;
+pub mod blaze;
 mod http;
 mod redirector;
 pub mod rpc;
@@ -50,8 +54,8 @@ pub struct Services {
 }
 
 impl Services {
-    pub async fn start() -> anyhow::Result<Services> {
-        let blaze = BlazeServer::start()
+    pub async fn start(blaze_dependencies: BlazeServerDependencies) -> anyhow::Result<Services> {
+        let blaze = BlazeServer::start(blaze_dependencies)
             .await
             .context("failed to start blaze server")?;
         let redirector = RedirectorServer::start(blaze.addr)

@@ -1,30 +1,116 @@
-pub async fn handle_get_telemetry_server() {
-    todo!()
+use std::{
+    cmp::Ordering,
+    sync::Arc,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use pocket_relay_desktop_blaze_networking::{
+    Blaze, BlazeError, Extension, GlobalError, ServerResult,
+};
+use pocket_relay_desktop_services::services::users::UsersService;
+use tdf::prelude::TdfMap;
+
+use crate::blaze::{
+    models::util::{
+        FetchConfigRequest, FetchConfigResponse, PingResponse, PostAuthResponse, PreAuthResponse,
+        SetClientMetricsRequest, SettingsResponse, SettingsSaveRequest, SuspendPingRequest,
+        TelemetryServer, TickerServer, UtilError,
+    },
+    resources::client_config::fetch_client_config,
+};
+
+pub async fn handle_get_telemetry_server() -> Blaze<TelemetryServer> {
+    Blaze(TelemetryServer)
 }
-pub async fn handle_get_ticker_server() {
-    todo!()
+
+pub async fn handle_get_ticker_server() -> Blaze<TickerServer> {
+    Blaze(TickerServer)
 }
-pub async fn handle_pre_auth() {
-    todo!()
+
+pub async fn handle_pre_auth() -> ServerResult<Blaze<PreAuthResponse>> {
+    Ok(Blaze(PreAuthResponse))
 }
-pub async fn handle_post_auth() {
-    todo!()
+
+pub async fn handle_post_auth(
+    Extension(users_service): Extension<Arc<dyn UsersService>>,
+) -> ServerResult<Blaze<PostAuthResponse>> {
+    // TODO: Need to trigger a self subscription
+    let user = users_service.get_self_user().await.map_err(|error| {
+        tracing::error!(?error, "failed to obtain self user");
+        BlazeError::from(GlobalError::System)
+    })?;
+
+    Ok(Blaze(PostAuthResponse {
+        telemetry: TelemetryServer,
+        ticker: TickerServer,
+        user_id: user.id,
+    }))
 }
-pub async fn handle_ping() {
-    todo!()
+
+pub async fn handle_ping() -> Blaze<PingResponse> {
+    // TODO: Update session alive state
+    let server_time = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or(Duration::ZERO)
+        .as_secs();
+    Blaze(PingResponse { server_time })
 }
-pub async fn handle_fetch_client_config() {
-    todo!()
+
+pub async fn handle_fetch_client_config(
+    Blaze(FetchConfigRequest { id }): Blaze<FetchConfigRequest>,
+) -> ServerResult<Blaze<FetchConfigResponse>> {
+    let config = fetch_client_config(&id).await.map_err(|error| {
+        tracing::error!(?error, %id, "failed to fetch client config");
+        BlazeError::from(GlobalError::System)
+    })?;
+
+    Ok(Blaze(FetchConfigResponse { config }))
 }
-pub async fn handle_suspend_user_ping() {
-    todo!()
+
+pub async fn handle_suspend_user_ping(
+    Blaze(SuspendPingRequest { time_value }): Blaze<SuspendPingRequest>,
+) -> BlazeError {
+    let res = match time_value.cmp(&90000000) {
+        Ordering::Less => UtilError::SuspendPingTimeTooSmall,
+        Ordering::Greater => UtilError::SuspendPingTimeTooLarge,
+        Ordering::Equal => {
+            // TODO: Tell session to apply a ping grace period
+
+            UtilError::PingSuspended
+        }
+    };
+    res.into()
 }
-pub async fn handle_user_settings_save() {
-    todo!()
+
+pub async fn handle_user_settings_save(
+    Extension(users_service): Extension<Arc<dyn UsersService>>,
+    Blaze(SettingsSaveRequest { key, value }): Blaze<SettingsSaveRequest>,
+) -> ServerResult<()> {
+    users_service
+        .set_user_data(&key, &value)
+        .await
+        .map_err(|error| {
+            tracing::error!(?error, "failed to set user data");
+            BlazeError::from(GlobalError::System)
+        })?;
+
+    Ok(())
 }
-pub async fn handle_user_settings_load_all() {
-    todo!()
+
+pub async fn handle_user_settings_load_all(
+    Extension(users_service): Extension<Arc<dyn UsersService>>,
+) -> ServerResult<Blaze<SettingsResponse>> {
+    let user_data = users_service.get_user_data().await.map_err(|error| {
+        tracing::error!(?error, "failed to load user data");
+        BlazeError::from(GlobalError::System)
+    })?;
+
+    let settings: TdfMap<String, String> = user_data.into_iter().collect();
+    Ok(Blaze(SettingsResponse { settings }))
 }
-pub async fn handle_set_client_metrics() {
-    todo!()
+
+pub async fn handle_set_client_metrics(
+    Blaze(SetClientMetricsRequest { .. }): Blaze<SetClientMetricsRequest>,
+) {
+    // We don't really care about anything here
 }

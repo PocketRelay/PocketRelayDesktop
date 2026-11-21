@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use crate::models::users::{AuthenticateDto, UserDto};
 
@@ -17,4 +17,10 @@ pub trait UsersService: Send + Sync + 'static {
 
     /// Get the currently authenticated user
     async fn get_self_user(&self) -> anyhow::Result<UserDto>;
+
+    /// Set a user data key value pair for the authenticated user
+    async fn set_user_data(&self, key: &str, value: &str) -> anyhow::Result<()>;
+
+    /// Retrieve all the user data key value pairs for the authenticated user
+    async fn get_user_data(&self) -> anyhow::Result<HashMap<String, String>>;
 }

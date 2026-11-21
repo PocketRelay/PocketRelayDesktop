@@ -30,6 +30,9 @@ anyhow.workspace = true
 # SSLv3 implementation for the game communications
 blaze-ssl-async = "0.4"
 
+# Coalesced parser and generator
+me3-coalesced-parser = { version = "0.2.0" }
+
 # HTTP server
 axum = "0.8.9"
 hyper = "1.6"
@@ -41,10 +44,15 @@ tarpc.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
+bitflags.workspace = true
+
 indoc = "2"
 
 # Resource embedding
 embeddy = "0.1"
+
+base64ct = { version = "1.6", features = ["alloc"] }
+flate2 = { version = "1", features = ["zlib"], default-features = false }
 
 [features]
 default = []

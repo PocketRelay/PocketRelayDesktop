@@ -1,3 +1,8 @@
+use std::sync::Arc;
+
+use pocket_relay_desktop_blaze_networking::{Extension, ServerResult};
+use pocket_relay_desktop_services::services::game_manager::GameManagerService;
+
 pub async fn handle_join_game() {
     todo!("handle joining an existing game through another player")
 }
@@ -10,28 +15,43 @@ pub async fn handle_create_game() {
     todo!("handle creating a game")
 }
 
-pub async fn handle_set_attributes() {
-    todo!("handle updating a games attributes")
+pub async fn handle_set_attributes(
+    Extension(game_manager): Extension<Arc<dyn GameManagerService>>,
+) -> ServerResult<()> {
+    // game_manager.set_game_attributes(game_id, attributes);
+    Ok(())
 }
 
-pub async fn handle_advance_game_state() {
-    todo!("handle setting game state")
+pub async fn handle_advance_game_state(
+    Extension(game_manager): Extension<Arc<dyn GameManagerService>>,
+) -> ServerResult<()> {
+    // game_manager.set_game_state(game_id, state);
+    Ok(())
 }
 
-pub async fn handle_set_game_settings() {
-    todo!("handle updating game settings")
+pub async fn handle_set_game_settings(
+    Extension(game_manager): Extension<Arc<dyn GameManagerService>>,
+) -> ServerResult<()> {
+    // game_manager.set_game_settings(game_id, settings);
+    Ok(())
 }
 
-pub async fn handle_remove_player() {
-    todo!("handle removing player")
+pub async fn handle_remove_player(
+    Extension(game_manager): Extension<Arc<dyn GameManagerService>>,
+) -> ServerResult<()> {
+    // game_manager.remove_player(game_id, player_id)
+    Ok(())
 }
 
 pub async fn handle_update_mesh_connection() {
     todo!("handle updating the mesh connection status")
 }
 
-pub async fn handle_add_admin_player() {
-    todo!("handle adding an admin player")
+pub async fn handle_add_admin_player(
+    Extension(game_manager): Extension<Arc<dyn GameManagerService>>,
+) -> ServerResult<()> {
+    // game_manager.add_admin_player(game_id, player_id)
+    Ok(())
 }
 
 pub async fn handle_start_matchmaking() {

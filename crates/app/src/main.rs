@@ -34,7 +34,7 @@ fn init_theme(cx: &mut App) {
 fn init_user_service() -> Arc<dyn UsersService> {
     // TODO: In future this would use an actual implementation that interacts with the
     // remote user service
-    Arc::new(DummyUsersService)
+    Arc::new(DummyUsersService::default())
 }
 
 fn main() -> anyhow::Result<()> {

@@ -1,6 +1,8 @@
 use std::{borrow::Cow, sync::Arc};
 
-use pocket_relay_desktop_blaze_networking::{Blaze, BlazeError, Extension, GlobalError};
+use pocket_relay_desktop_blaze_networking::{
+    Blaze, BlazeError, Extension, GlobalError, error::AuthenticationError,
+};
 use pocket_relay_desktop_services::services::users::UsersService;
 
 use crate::blaze::{
@@ -32,6 +34,8 @@ pub async fn handle_silent_login(
         tracing::error!(?error, "failed to obtain self user");
         BlazeError::from(GlobalError::System)
     })?;
+
+    // return Err(BlazeError::from(AuthenticationError::InvalidSessionKey));
 
     Ok(Blaze(SilentAuthResponse {
         session_token: "dummy-session".to_string(),

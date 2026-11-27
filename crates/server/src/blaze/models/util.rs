@@ -1,11 +1,12 @@
-use std::{borrow::Cow, net::Ipv4Addr};
+use std::{borrow::Cow, net::Ipv4Addr, sync::Arc};
 
 use bitflags::bitflags;
 use pocket_relay_desktop_blaze_networking::BlazeError;
-use pocket_relay_desktop_services::models::users::UserId;
-use tdf::{TdfDeserialize, TdfMap, TdfSerialize, TdfType, TdfTyped};
+use pocket_relay_desktop_services::models::users::{UserDto, UserId};
+use serde::Serialize;
+use tdf::{ObjectId, TdfDeserialize, TdfDeserializeOwned, TdfMap, TdfSerialize, TdfType, TdfTyped};
 
-use crate::blaze::session_data::KEEP_ALIVE_DELAY;
+use crate::blaze::{components::game_manager::GAME_TYPE, session_data::KEEP_ALIVE_DELAY};
 
 /// Possibly regions that the telemetry server is disabled for?
 pub const TELEMETRY_DISA: &str = "AD,AF,AG,AI,AL,AM,AN,AO,AQ,AR,AS,AW,AX,AZ,BA,BB,BD,BF,BH,BI,BJ,BM,BN,BO,BR,BS,BT,BV,BW,BY,BZ,CC,CD,CF,CG,CI,CK,CL,CM,CN,CO,CR,CU,CV,CX,DJ,DM,DO,DZ,EC,EG,EH,ER,ET,FJ,FK,FM,FO,GA,GD,GE,GF,GG,GH,GI,GL,GM,GN,GP,GQ,GS,GT,GU,GW,GY,HM,HN,HT,ID,IL,IM,IN,IO,IQ,IR,IS,JE,JM,JO,KE,KG,KH,KI,KM,KN,KP,KR,KW,KY,KZ,LA,LB,LC,LI,LK,LR,LS,LY,MA,MC,MD,ME,MG,MH,ML,MM,MN,MO,MP,MQ,MR,MS,MU,MV,MW,MY,MZ,NA,NC,NE,NF,NG,NI,NP,NR,NU,OM,PA,PE,PF,PG,PH,PK,PM,PN,PS,PW,PY,QA,RE,RS,RW,SA,SB,SC,SD,SG,SH,SJ,SL,SM,SN,SO,SR,ST,SV,SY,SZ,TC,TD,TF,TG,TH,TJ,TK,TL,TM,TN,TO,TT,TV,TZ,UA,UG,UM,UY,UZ,VA,VC,VE,VG,VN,VU,WF,WS,YE,YT,ZM,ZW,ZZ";
@@ -325,4 +326,225 @@ pub struct SetClientMetricsRequest {
     /// WAN IP address
     #[tdf(tag = "UWAN", into = u32)]
     pub wan: Ipv4Addr,
+}
+
+#[derive(TdfTyped)]
+#[tdf(group)]
+pub struct UserSessionExtendedData {
+    /// Networking data for the session
+    // pub net: Arc<NetData>,
+    /// ID of the game the player is in (if present)
+    pub game: Option<u32>,
+}
+
+/// Structure for storing extended network data
+#[derive(Debug, Copy, Clone, Default, Serialize, TdfSerialize, TdfDeserialize, TdfTyped)]
+#[tdf(group)]
+pub struct QosNetworkData {
+    /// The client's downstream network bandwidth (in bits per second).
+    #[tdf(tag = "DBPS")]
+    pub dbps: u32,
+    /// The client's network address translation type (aka firewall/router type).
+    #[tdf(tag = "NATT")]
+    pub natt: NatType,
+    /// The client's upstream network bandwidth (in bits per second).
+    #[tdf(tag = "UBPS")]
+    pub ubps: u32,
+}
+
+//
+#[derive(Debug, Default, Copy, Clone, Serialize, TdfDeserialize, TdfSerialize, TdfTyped)]
+#[repr(u8)]
+pub enum NatType {
+    /// Players behind an open NAT can usually connect to any other player and are ideal game hosts.
+    Open = 0x0,
+    /// Players behind a moderate NAT can usually connect to other open or moderate players.
+    Moderate = 0x1,
+    /// Players behind a strict (but sequential) NAT can usually only connect to open players and are poor game hosts.
+    StrictSequential = 0x2,
+    /// Players behind a strict (non-sequential) NAT can usually only connect to open players and are the worst game hosts.
+    Strict = 0x3,
+    /// unknown NAT type; possibly timed out trying to detect NAT.
+    #[default]
+    #[tdf(default)]
+    Unknown = 0x4,
+}
+
+#[derive(Default, Debug, Clone, TdfSerialize, TdfDeserialize, TdfTyped, Serialize)]
+#[serde(untagged)]
+pub enum NetworkAddress {
+    #[tdf(key = 0x2, tag = "VALU")]
+    AddressPair(IpPairAddress),
+    #[tdf(unset)]
+    Unset,
+    #[default]
+    #[tdf(default)]
+    Default,
+    // XboxClient = 0x0,
+    // XboxServer = 0x1,
+    // Pair = 0x2,
+    // IpAddress = 0x3,
+    // HostnameAddress = 0x4,
+}
+
+/// Type alias for ports which are always u16
+pub type Port = u16;
+
+/// Pair of socket addresses
+#[derive(Debug, Default, Clone, TdfDeserialize, TdfSerialize, TdfTyped, Serialize)]
+#[tdf(group)]
+pub struct IpPairAddress {
+    #[tdf(tag = "EXIP")]
+    pub external: PairAddress,
+    #[tdf(tag = "INIP")]
+    pub internal: PairAddress,
+}
+
+#[derive(Debug, Clone, TdfDeserialize, TdfSerialize, TdfTyped, Serialize)]
+#[tdf(group)]
+pub struct PairAddress {
+    #[tdf(tag = "IP", into = u32)]
+    #[serde(rename = "address")]
+    pub addr: Ipv4Addr,
+    #[tdf(tag = "PORT")]
+    pub port: u16,
+}
+
+impl Default for PairAddress {
+    fn default() -> Self {
+        Self {
+            addr: Ipv4Addr::UNSPECIFIED,
+            port: 0,
+        }
+    }
+}
+
+impl TdfSerialize for UserSessionExtendedData {
+    fn serialize<S: tdf::TdfSerializer>(&self, w: &mut S) {
+        const DMAP_LEADERBOARD_N7_RATING: u32 = 0x70001;
+        // TODO: Maybe actually load this value
+        const DMAP_LEADERBOARD_N7_RATING_VALUE: u32 = 100;
+
+        w.group_body(|w| {
+            // Network address
+            w.tag_ref(b"ADDR", &NetworkAddress::Default);
+            // Best ping site alias
+            w.tag_str(b"BPS", PING_SITE_ALIAS);
+            // Country
+            w.tag_str_empty(b"CTY");
+            // Client data
+            w.tag_var_int_list_empty(b"CVAR");
+            // Data map (Custom player data integer keyed)
+            w.tag_map_tuples(
+                b"DMAP",
+                &[
+                    // The players n7 rating
+                    (DMAP_LEADERBOARD_N7_RATING, DMAP_LEADERBOARD_N7_RATING_VALUE),
+                ],
+            );
+            // Hardware flags
+            // w.tag_owned(b"HWFG", self.net.hardware_flags.bits());
+            w.tag_owned(b"HWFG", 0);
+            // Ping server latency list
+            // w.tag_list_slice(b"PSLM", &self.net.ping_site_latency);
+            w.tag_list_empty(b"PSLM", TdfType::VarInt);
+            // Quality of service data
+            // w.tag_ref(b"QDAT", &self.net.qos);
+            w.tag_ref(
+                b"QDAT",
+                &QosNetworkData {
+                    ..Default::default()
+                },
+            );
+            // User info attributes
+            w.tag_owned(b"UATT", 0u8);
+
+            if let Some(game) = self.game {
+                // Blaze object ID list
+                w.tag_list_slice(b"ULST", &[ObjectId::new(GAME_TYPE, game as u64)]);
+            }
+        });
+    }
+}
+
+#[derive(TdfTyped)]
+#[tdf(group)]
+pub struct UserIdentification<'a> {
+    pub id: UserId,
+    pub name: &'a str,
+}
+
+impl<'a> UserIdentification<'a> {
+    pub fn from_player(player: &'a UserDto) -> Self {
+        Self {
+            id: player.id,
+            name: &player.username,
+        }
+    }
+}
+
+impl TdfSerialize for UserIdentification<'_> {
+    fn serialize<S: tdf::TdfSerializer>(&self, w: &mut S) {
+        w.group_body(|w| {
+            // Account ID
+            w.tag_owned(b"AID", self.id);
+            // Account locale
+            w.tag_owned(b"ALOC", 0x64654445u32);
+            // External blob
+            w.tag_blob_empty(b"EXBB");
+            // External ID
+            w.tag_zero(b"EXID");
+            // Blaze ID
+            w.tag_owned(b"ID", self.id);
+            // Account name
+            w.tag_str(b"NAME", self.name);
+        });
+    }
+}
+
+bitflags! {
+    #[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+    pub struct UserDataFlags: u8 {
+        const NONE = 0;
+        const SUBSCRIBED = 1;
+        const ONLINE = 2;
+    }
+}
+
+impl From<UserDataFlags> for u8 {
+    fn from(value: UserDataFlags) -> Self {
+        value.bits()
+    }
+}
+
+impl From<u8> for UserDataFlags {
+    fn from(value: u8) -> Self {
+        UserDataFlags::from_bits_retain(value)
+    }
+}
+
+#[derive(TdfSerialize)]
+pub struct NotifyUserAdded<'a> {
+    /// The user session data
+    #[tdf(tag = "DATA")]
+    pub session_data: UserSessionExtendedData,
+    /// The added user identification
+    #[tdf(tag = "USER")]
+    pub user: UserIdentification<'a>,
+}
+
+#[derive(TdfSerialize)]
+pub struct NotifyUserRemoved {
+    /// The ID of the removed user
+    #[tdf(tag = "BUID")]
+    pub player_id: UserId,
+}
+
+#[derive(TdfSerialize)]
+pub struct NotifyUserUpdated {
+    #[tdf(tag = "FLGS", into = u8)]
+    pub flags: UserDataFlags,
+    /// The ID of the updated user
+    #[tdf(tag = "ID")]
+    pub player_id: UserId,
 }

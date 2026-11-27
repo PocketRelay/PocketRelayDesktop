@@ -5,18 +5,21 @@ use std::{
 };
 
 use pocket_relay_desktop_blaze_networking::{
-    Blaze, BlazeError, Extension, GlobalError, ServerResult,
+    Blaze, BlazeError, Extension, GlobalError, Packet, ServerResult,
 };
 use pocket_relay_desktop_services::services::users::UsersService;
 use tdf::prelude::TdfMap;
 
 use crate::blaze::{
+    components::user_sessions,
     models::util::{
-        FetchConfigRequest, FetchConfigResponse, PingResponse, PostAuthResponse, PreAuthResponse,
-        SetClientMetricsRequest, SettingsResponse, SettingsSaveRequest, SuspendPingRequest,
-        TelemetryServer, TickerServer, UtilError,
+        FetchConfigRequest, FetchConfigResponse, NotifyUserAdded, NotifyUserUpdated, PingResponse,
+        PostAuthResponse, PreAuthResponse, SetClientMetricsRequest, SettingsResponse,
+        SettingsSaveRequest, SuspendPingRequest, TelemetryServer, TickerServer, UserDataFlags,
+        UserIdentification, UserSessionExtendedData, UtilError,
     },
     resources::client_config::fetch_client_config,
+    session::SessionLink,
 };
 
 pub async fn handle_get_telemetry_server() -> Blaze<TelemetryServer> {
@@ -32,6 +35,7 @@ pub async fn handle_pre_auth() -> ServerResult<Blaze<PreAuthResponse>> {
 }
 
 pub async fn handle_post_auth(
+    session: SessionLink,
     Extension(users_service): Extension<Arc<dyn UsersService>>,
 ) -> ServerResult<Blaze<PostAuthResponse>> {
     // TODO: Need to trigger a self subscription
@@ -39,6 +43,28 @@ pub async fn handle_post_auth(
         tracing::error!(?error, "failed to obtain self user");
         BlazeError::from(GlobalError::System)
     })?;
+
+    let target_id = user.id;
+
+    // Notify the addition of this user data to the subscriber
+    session.notify(Packet::notify(
+        user_sessions::COMPONENT,
+        user_sessions::USER_ADDED,
+        NotifyUserAdded {
+            session_data: UserSessionExtendedData { game: None },
+            user: UserIdentification::from_player(&user),
+        },
+    ));
+
+    // Notify the user that they are now subscribed to this user
+    session.notify(Packet::notify(
+        user_sessions::COMPONENT,
+        user_sessions::USER_UPDATED,
+        NotifyUserUpdated {
+            flags: UserDataFlags::SUBSCRIBED | UserDataFlags::ONLINE,
+            player_id: target_id,
+        },
+    ));
 
     Ok(Blaze(PostAuthResponse {
         telemetry: TelemetryServer,

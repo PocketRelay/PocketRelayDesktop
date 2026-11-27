@@ -132,6 +132,7 @@ impl TdfSerialize for Persona {
         w.tag_zero(b"STAS");
         w.tag_zero(b"XREF");
         w.tag_zero(b"XTYP");
+        w.tag_group_end();
     }
 }
 
@@ -215,5 +216,6 @@ impl TdfSerialize for AuthResponseSession<'_> {
         );
 
         w.tag_owned(b"UID", self.user.id);
+        w.tag_group_end();
     }
 }

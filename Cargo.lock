@@ -6195,6 +6195,7 @@ dependencies = [
  "bitflags 2.13.2",
  "num_enum",
  "serde",
+ "tokio",
 ]
 
 [[package]]

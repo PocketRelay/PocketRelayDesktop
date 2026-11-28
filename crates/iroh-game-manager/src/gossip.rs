@@ -20,8 +20,8 @@ pub enum GossipMessage {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AnnounceGameMessage {
-    /// Addresses of the game players
-    pub players: Vec<EndpointAddr>,
+    /// Addresses of the game host
+    pub host: EndpointAddr,
     /// Attributes of the game
     pub attributes: HashMap<String, String>,
     /// Settings of the game

@@ -1,0 +1,49 @@
+use std::collections::HashMap;
+
+use iroh::{EndpointAddr, EndpointId};
+use pocket_relay_desktop_services::{
+    models::game_manager::{GameSettings, GameState},
+    services::game_manager::GameManagerEvent,
+};
+use tokio::sync::mpsc;
+
+use crate::game_protocol::GameProtocolActorRef;
+
+pub const MAX_PLAYERS: usize = 4;
+
+#[derive(Debug)]
+pub struct IrohGame {
+    /// Whether the current player is the host
+    pub host: bool,
+
+    /// Address to reach the host
+    pub host_addr: EndpointAddr,
+
+    /// The players currently in the game
+    pub players: Vec<IrohGamePlayer>,
+
+    /// Event sender to send events back to the session
+    pub event_tx: mpsc::UnboundedSender<GameManagerEvent>,
+
+    /// Current game state
+    pub state: GameState,
+    /// Settings of the game
+    pub setting: GameSettings,
+    /// Attributes of the game
+    pub attributes: HashMap<String, String>,
+    /// Unique random seed for the game
+    pub seed: u32,
+}
+
+#[derive(Debug)]
+pub struct IrohGamePlayer {
+    /// Address of the player
+    pub addr: EndpointId,
+    /// Reference to the actor
+    pub actor: Option<GameProtocolActorRef>,
+}
+
+pub enum AcceptActorResult {
+    FullGame,
+    Accepted,
+}

@@ -1,9 +1,56 @@
 use std::collections::HashMap;
 
+use tokio::sync::mpsc;
+
 use crate::models::{
     game_manager::{GameId, GameSettings, GameState},
     users::UserId,
 };
+
+#[derive(Debug, Clone)]
+pub enum GameManagerEvent {
+    /// Sent to players upon game setup complete
+    GameSetup(GameSetupEvent),
+
+    /// Adds a subscription to a user
+    AddUserSub(AddUserSubEvent),
+
+    /// Notifies that a player has begun joining
+    PlayerJoining(PlayerJoiningEvent),
+
+    /// Player state change notification
+    PlayerStateChange,
+
+    /// Player join completion notification
+    PlayerJoinComplete,
+
+    /// Player added to the admin list
+    AddAdminPlayer,
+
+    PlayerRemoved,
+
+    RemoveUserSub,
+
+    AdminListChanged,
+
+    GameStateChange,
+    GameReportingIdChange,
+    GameSettingsChange,
+    GameAttributesChange,
+}
+
+#[derive(Debug, Clone)]
+pub struct GameSetupEvent {}
+
+#[derive(Debug, Clone)]
+pub struct AddUserSubEvent {}
+
+#[derive(Debug, Clone)]
+pub struct PlayerJoiningEvent {}
+
+pub struct GameManagerGame {
+    pub events: mpsc::UnboundedReceiver<GameManagerEvent>,
+}
 
 /// Service for game management
 #[async_trait::async_trait]
@@ -12,7 +59,7 @@ pub trait GameManagerService: Send + Sync + 'static {
         &self,
         attributes: HashMap<String, String>,
         setting: GameSettings,
-    ) -> anyhow::Result<()>;
+    ) -> anyhow::Result<GameManagerGame>;
 
     async fn begin_matchmaking(&self, rules: Vec<(String, String)>) -> anyhow::Result<()>;
 

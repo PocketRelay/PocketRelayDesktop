@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use bytes::Bytes;
 use iroh::protocol::ProtocolHandler;
 use tokio::sync::mpsc;
 
@@ -23,58 +24,98 @@ impl ProtocolHandler for GameProtocolHandler {
         &self,
         connection: iroh::endpoint::Connection,
     ) -> Result<(), iroh::protocol::AcceptError> {
-        let actor = GameProtocolActor {
-            connection,
-            state: self.state.clone(),
-        };
-
+        let actor = GameProtocolActor::new(connection, self.state.clone());
         tokio::spawn(actor.run());
-
         Ok(())
     }
 }
 
 pub enum GameProtocolMessage {
-    Join,
+    Join(GameProtocolMessageJoin),
+    Data(GameProtocolMessageData),
+}
+
+pub struct GameProtocolMessageJoin {}
+
+pub struct GameProtocolMessageData {
+    message: Bytes,
 }
 
 pub struct GameProtocolActor {
+    /// Network connection
     connection: iroh::endpoint::Connection,
+    /// Game manager state
     state: Arc<IrohGameManagerState>,
+    /// Index of the player (Only present if join has completed)
+    player_index: Option<usize>,
+}
+
+#[derive(Clone, Debug)]
+pub struct GameProtocolActorRef {
+    tx: mpsc::UnboundedSender<GameProtocolMessage>,
 }
 
 impl GameProtocolActor {
-    async fn run(self) {
+    pub fn new(connection: iroh::endpoint::Connection, state: Arc<IrohGameManagerState>) -> Self {
+        Self {
+            connection,
+            state,
+            player_index: None,
+        }
+    }
+
+    async fn run(mut self) {
         let (tx, rx) = mpsc::unbounded_channel();
         let actor_ref: GameProtocolActorRef = GameProtocolActorRef { tx };
 
         let (send, recv) = self.connection.accept_bi().await.unwrap();
 
-        // TODO: select between reading game protocol messages in and sending them out when they come from rx
-        let message = GameProtocolMessage::Join;
+        // TODO: read protocol messages
+        loop {
+            let message = GameProtocolMessage::Join(GameProtocolMessageJoin {});
+            self.handle_message(message, &actor_ref);
+        }
+    }
+
+    async fn handle_message(
+        &mut self,
+        message: GameProtocolMessage,
+        actor_ref: &GameProtocolActorRef,
+    ) {
         match message {
-            GameProtocolMessage::Join => {
+            GameProtocolMessage::Join(_message) => {
                 //
                 match self
                     .state
-                    .try_accept_actor(self.connection.remote_id(), actor_ref)
+                    .try_accept_actor(self.connection.remote_id(), actor_ref.clone())
                     .await
                 {
                     Ok(result) => {
-                        //TODO: Report result
+                        //TODO: Report result and set index
+                        self.player_index = Some(1);
                     }
                     Err(error) => {
+                        tracing::error!(?error, "failed to accept actor");
                         //TODO: Report error
                     }
                 }
             }
+            GameProtocolMessage::Data(message) => {
+                // Message received
+                let player_index = match self.player_index {
+                    Some(value) => value,
+                    None => {
+                        tracing::warn!(
+                            "got a game protocol send message from a player who hasn't joined"
+                        );
+                        return;
+                    }
+                };
+
+                if let Err(error) = self.state.pool.send(player_index, message.message) {
+                    tracing::error!(?error, "failed to send message through pool")
+                }
+            }
         }
-
-        // TODO: Handle messages and whatnot
     }
-}
-
-#[derive(Debug)]
-pub struct GameProtocolActorRef {
-    tx: mpsc::UnboundedSender<GameProtocolMessage>,
 }

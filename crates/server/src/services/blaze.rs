@@ -5,8 +5,10 @@ use crate::{
     },
     services::{ServiceHandle, any_tcp_listener},
 };
-use pocket_relay_desktop_blaze_networking::{BlazeRouter, BlazeRouterBuilder};
-use pocket_relay_desktop_services::services::users::UsersService;
+use pocket_relay_desktop_blaze_networking::BlazeRouter;
+use pocket_relay_desktop_services::services::{
+    game_manager::GameManagerService, users::UsersService,
+};
 use std::sync::Arc;
 use tokio::net::TcpListener;
 
@@ -18,6 +20,7 @@ pub struct BlazeServer {
 
 pub struct BlazeServerDependencies {
     pub users_service: Arc<dyn UsersService>,
+    pub game_manager_service: Box<dyn GameManagerService>,
 }
 
 impl BlazeServer {
@@ -26,6 +29,7 @@ impl BlazeServer {
 
         let router = router()
             .extension(dependencies.users_service)
+            .extension(dependencies.game_manager_service)
             // TODO: Actually setup routes
             .build();
 

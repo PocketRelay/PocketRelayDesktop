@@ -27,3 +27,18 @@
     - Notify all players of the join
     - Push to the internal players set
     - Notify with game setup packet
+
+## Networking
+
+### Host
+
+Socket pool
+
+- Each address in the socket pool belongs to a player
+- Recieve messages from the iroh connections and dispatch them through the sockets to the game through the connection that was established by the game
+
+### Player
+
+Socket pool
+
+- First address in the socket pool is the host

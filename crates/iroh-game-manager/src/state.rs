@@ -1,7 +1,8 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use iroh::{Endpoint, EndpointAddr, EndpointId};
 use iroh_gossip::GossipSender;
+use pocket_relay_desktop_local_socket_tunnel::SocketTunnelPool;
 use pocket_relay_desktop_services::models::{game_manager::GameSettings, game_rules::RuleSet};
 use tokio::sync::{Mutex, oneshot};
 
@@ -17,15 +18,17 @@ pub struct IrohGameManagerState {
     game: Mutex<Option<IrohGame>>,
     gossip_tx: Mutex<GossipSender>,
     matchmaking: Mutex<Option<MatchmakingState>>,
+    pub pool: Arc<SocketTunnelPool>,
 }
 
 impl IrohGameManagerState {
-    pub fn new(endpoint: Endpoint, gossip_tx: GossipSender) -> Self {
+    pub fn new(endpoint: Endpoint, gossip_tx: GossipSender, pool: Arc<SocketTunnelPool>) -> Self {
         Self {
             endpoint,
             game: Mutex::new(None),
             gossip_tx: Mutex::new(gossip_tx),
             matchmaking: Mutex::new(None),
+            pool,
         }
     }
 }

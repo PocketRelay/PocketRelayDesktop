@@ -6098,6 +6098,8 @@ dependencies = [
  "gpui-kit",
  "log-panics",
  "parking_lot 0.13.0",
+ "pocket-relay-desktop-iroh-game-manager",
+ "pocket-relay-desktop-local-socket-tunnel",
  "pocket-relay-desktop-server",
  "pocket-relay-desktop-services",
  "rfd",
@@ -6146,10 +6148,25 @@ dependencies = [
  "futures",
  "iroh",
  "iroh-gossip",
+ "pocket-relay-desktop-local-socket-tunnel",
  "pocket-relay-desktop-services",
  "serde",
  "serde_json",
  "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "pocket-relay-desktop-local-socket-tunnel"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "bytes",
+ "futures",
+ "tokio",
+ "tokio-stream",
+ "tokio-util",
  "tracing",
 ]
 

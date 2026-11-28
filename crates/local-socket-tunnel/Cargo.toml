@@ -1,0 +1,21 @@
+[package]
+name = "pocket-relay-desktop-local-socket-tunnel"
+version = "0.0.0"
+description = "Pocket Relay Desktop local socket tunnel"
+
+edition.workspace = true
+license.workspace = true
+keywords.workspace = true
+authors.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+tracing.workspace = true
+
+tokio.workspace = true
+tokio-util.workspace = true
+tokio-stream.workspace = true
+
+futures.workspace = true
+
+bytes.workspace = true

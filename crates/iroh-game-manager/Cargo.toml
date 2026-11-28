@@ -10,12 +10,14 @@ authors.workspace = true
 
 [dependencies]
 pocket-relay-desktop-services.workspace = true
+pocket-relay-desktop-local-socket-tunnel.workspace = true
 
 anyhow.workspace = true
 async-trait.workspace = true
 tracing.workspace = true
 
 tokio.workspace = true
+tokio-util.workspace = true
 futures.workspace = true
 
 serde.workspace = true

@@ -3,6 +3,9 @@ use std::{collections::HashMap, io::ErrorKind::Deadlock, sync::Arc};
 use futures::StreamExt;
 use iroh::{Endpoint, EndpointAddr, endpoint::presets, protocol::Router};
 use iroh_gossip::{Gossip, GossipReceiver, GossipSender, GossipTopic, Message, TopicId};
+use pocket_relay_desktop_local_socket_tunnel::{
+    SocketMessage, SocketTunnelPool, SocketTunnelPoolOwner,
+};
 use pocket_relay_desktop_services::{
     models::{
         game_manager::{GameId, GameSettings, GameState},
@@ -16,7 +19,7 @@ use tokio::sync::{Mutex, mpsc, oneshot};
 use crate::{
     game::{IrohGame, IrohGamePlayer},
     game_protocol::GameProtocolHandler,
-    gossip::{AnnounceGameMessage, AnnounceMatchmakingMessage, GossipMessage, TOPIC_ID},
+    gossip::{AnnounceGameMessage, GossipMessage, TOPIC_ID},
     state::IrohGameManagerState,
 };
 
@@ -35,7 +38,7 @@ pub struct IrohGameManager {
 }
 
 impl IrohGameManager {
-    pub async fn create() -> anyhow::Result<IrohGameManager> {
+    pub async fn create(pool: SocketTunnelPoolOwner) -> anyhow::Result<IrohGameManager> {
         let endpoint = Endpoint::builder(presets::N0).bind().await?;
         tracing::debug!("iroh endpoint established: {}", endpoint.id());
 
@@ -45,7 +48,11 @@ impl IrohGameManager {
         let topic = gossip.subscribe(TOPIC_ID, vec![]).await?;
         let (gossip_tx, gossip_rx) = topic.split();
 
-        let state = Arc::new(IrohGameManagerState::new(endpoint.clone(), gossip_tx));
+        let state = Arc::new(IrohGameManagerState::new(
+            endpoint.clone(),
+            gossip_tx,
+            pool.pool.clone(),
+        ));
 
         // Router for routing protocol connections
         let router = Router::builder(endpoint.clone())

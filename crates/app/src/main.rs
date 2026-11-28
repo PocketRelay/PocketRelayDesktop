@@ -3,9 +3,12 @@ use std::sync::Arc;
 use anyhow::Context;
 use gpui_kit::component::{Theme, ThemeMode, TitleBar};
 use gpui_kit::*;
+use pocket_relay_desktop_iroh_game_manager::IrohGameManager;
+use pocket_relay_desktop_local_socket_tunnel::SocketTunnelPool;
 use pocket_relay_desktop_server::services::Services;
 use pocket_relay_desktop_server::services::blaze::BlazeServerDependencies;
 use pocket_relay_desktop_server::services::rpc::RpcServer;
+use pocket_relay_desktop_services::services::game_manager::GameManagerService;
 use pocket_relay_desktop_services::services::users::UsersService;
 
 use crate::config::{Config, load_config_from_path, save_rpc_state};
@@ -58,8 +61,42 @@ fn main() -> anyhow::Result<()> {
         );
 
         let users_service = init_user_service();
-        let blaze_dependencies = BlazeServerDependencies { users_service };
 
+        let sockets = Tokio::block_on(cx, SocketTunnelPool::allocate(4));
+        let sockets_pool = match sockets {
+            Ok(value) => value,
+            Err(error) => {
+                // TODO: Render a dedicated app window instead
+                tracing::error!(?error, "failed to start socket pool");
+                cx.show_system_notification(SystemNotification {
+                    tag: "startup-failure".into(),
+                    title: "Failed to start socket pool".into(),
+                    body: "One or more internal service failed to start, Pocket Relay will be unavailable".into(),
+                    actions: Default::default(),
+                });
+                return;
+            }
+        };
+
+        let iroh_game_manager = Tokio::block_on(cx, IrohGameManager::create(sockets_pool));
+        let iroh_game_manager = match iroh_game_manager {
+            Ok(value) => value,
+            Err(error) => {
+                // TODO: Render a dedicated app window instead
+                tracing::error!(?error, "failed to start game manager");
+                cx.show_system_notification(SystemNotification {
+                    tag: "startup-failure".into(),
+                    title: "Failed to start game manager".into(),
+                    body: "One or more internal service failed to start, Pocket Relay will be unavailable".into(),
+                    actions: Default::default(),
+                });
+                return;
+            }
+        };
+
+        let game_manager_service: Box<dyn GameManagerService> = Box::new(iroh_game_manager);
+
+        let blaze_dependencies = BlazeServerDependencies { users_service, game_manager_service };
         let services = Tokio::block_on(cx, Services::start(blaze_dependencies));
         let services = match services {
             Ok(value) => value,

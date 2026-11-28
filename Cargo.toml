@@ -8,6 +8,7 @@ members = [
   "crates/client-rpc",
   "crates/services",
   "crates/iroh-game-manager",
+  "crates/local-socket-tunnel",
 ]
 
 [workspace.package]
@@ -25,6 +26,7 @@ pocket-relay-desktop-server = { path = "./crates/server", version = "0.0.0" }
 pocket-relay-desktop-client-rpc = { path = "./crates/client-rpc", version = "0.0.0" }
 pocket-relay-desktop-services = { path = "./crates/services", version = "0.0.0" }
 pocket-relay-desktop-iroh-game-manager = { path = "./crates/iroh-game-manager", version = "0.0.0" }
+pocket-relay-desktop-local-socket-tunnel = { path = "./crates/local-socket-tunnel", version = "0.0.0" }
 
 # RPC implementation
 tarpc = { version = "0.38", features = ["tokio1", "serde1", "serde-transport-json", "tcp"] }
@@ -45,6 +47,7 @@ async-trait = "0.1.92"
 # Async
 tokio = { version = "1.54.1", features = ["full"] }
 tokio-util = { version = "0.7.17", features = ["full"] }
+tokio-stream = { version = "0.1.9", features = ["full"] }
 futures = "^0.3"
 
 # Logging

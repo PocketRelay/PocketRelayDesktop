@@ -4,17 +4,19 @@ use pocket_relay_desktop_blaze_networking::{Extension, ServerResult};
 use pocket_relay_desktop_services::services::game_manager::GameManagerService;
 
 pub async fn handle_join_game() {
-    todo!("handle joining an existing game through another player")
+    todo!("handle joining an existing game through another player (used by invite system only)")
 }
 
 pub async fn handle_get_game_data() {
     todo!("handle getting the game data for games by id (used by the invite system only)")
 }
 
-pub async fn handle_create_game() {
-    todo!("handle creating a game")
+pub async fn handle_create_game(
+    Extension(game_manager): Extension<Arc<dyn GameManagerService>>,
+) -> ServerResult<()> {
+    // game_manager.create_game();
+    Ok(())
 }
-
 pub async fn handle_set_attributes(
     Extension(game_manager): Extension<Arc<dyn GameManagerService>>,
 ) -> ServerResult<()> {
@@ -54,12 +56,17 @@ pub async fn handle_add_admin_player(
     Ok(())
 }
 
-pub async fn handle_start_matchmaking() {
-    todo!("handle start matchmaking")
+pub async fn handle_start_matchmaking(
+    Extension(game_manager): Extension<Arc<dyn GameManagerService>>,
+) -> ServerResult<()> {
+    // game_manager.begin_matchmaking();
+    Ok(())
 }
-
-pub async fn handle_cancel_matchmaking() {
-    todo!("handle cancel matchmaking")
+pub async fn handle_cancel_matchmaking(
+    Extension(game_manager): Extension<Arc<dyn GameManagerService>>,
+) -> ServerResult<()> {
+    // game_manager.cancel_matchmaking();
+    Ok(())
 }
 
 pub async fn handle_replay_game() {

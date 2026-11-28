@@ -1,0 +1,27 @@
+[package]
+name = "pocket-relay-desktop-iroh-game-manager"
+version = "0.0.0"
+description = "Pocket Relay Desktop iroh game manager"
+
+edition.workspace = true
+license.workspace = true
+keywords.workspace = true
+authors.workspace = true
+
+[dependencies]
+pocket-relay-desktop-services.workspace = true
+
+anyhow.workspace = true
+async-trait.workspace = true
+tracing.workspace = true
+
+tokio.workspace = true
+futures.workspace = true
+
+serde.workspace = true
+serde_json.workspace = true
+
+iroh = "1.5.0"
+iroh-gossip = "0.103.0"
+
+bytes.workspace = true

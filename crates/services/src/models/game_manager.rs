@@ -1,8 +1,10 @@
 use bitflags::bitflags;
+use num_enum::{FromPrimitive, IntoPrimitive};
+use serde::{Deserialize, Serialize};
 
 pub type GameId = u64;
 
-#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, FromPrimitive, IntoPrimitive)]
 #[repr(u8)]
 pub enum GameState {
     /// Data structure just created
@@ -33,7 +35,7 @@ pub enum GameState {
 }
 
 bitflags! {
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
     pub struct GameSettings: u16 {
         const NONE = 0;
         const OPEN_TO_BROWSING = 1;

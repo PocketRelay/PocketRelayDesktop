@@ -2,12 +2,22 @@ use std::collections::HashMap;
 
 use crate::models::{
     game_manager::{GameId, GameSettings, GameState},
-    users::{AuthenticateDto, UserDto, UserId},
+    users::UserId,
 };
 
 /// Service for game management
 #[async_trait::async_trait]
 pub trait GameManagerService: Send + Sync + 'static {
+    async fn create_game(
+        &self,
+        attributes: HashMap<String, String>,
+        setting: GameSettings,
+    ) -> anyhow::Result<()>;
+
+    async fn begin_matchmaking(&self, rules: Vec<(String, String)>) -> anyhow::Result<()>;
+
+    async fn cancel_matchmaking(&self) -> anyhow::Result<()>;
+
     async fn set_game_settings(
         &self,
         game_id: GameId,

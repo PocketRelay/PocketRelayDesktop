@@ -7,6 +7,7 @@ members = [
   "crates/core",
   "crates/client-rpc",
   "crates/services",
+  "crates/iroh-game-manager",
 ]
 
 [workspace.package]
@@ -23,6 +24,7 @@ pocket-relay-desktop-core = { path = "./crates/core", version = "0.0.0" }
 pocket-relay-desktop-server = { path = "./crates/server", version = "0.0.0" }
 pocket-relay-desktop-client-rpc = { path = "./crates/client-rpc", version = "0.0.0" }
 pocket-relay-desktop-services = { path = "./crates/services", version = "0.0.0" }
+pocket-relay-desktop-iroh-game-manager = { path = "./crates/iroh-game-manager", version = "0.0.0" }
 
 # RPC implementation
 tarpc = { version = "0.38", features = ["tokio1", "serde1", "serde-transport-json", "tcp"] }

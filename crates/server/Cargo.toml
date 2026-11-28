@@ -53,6 +53,7 @@ embeddy = "0.1"
 
 base64ct = { version = "1.6", features = ["alloc"] }
 flate2 = { version = "1", features = ["zlib"], default-features = false }
+iroh = "1.5.0"
 
 [features]
 default = []

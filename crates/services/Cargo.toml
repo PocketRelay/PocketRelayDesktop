@@ -12,3 +12,5 @@ authors.workspace = true
 async-trait.workspace = true
 anyhow.workspace = true
 bitflags.workspace = true
+num_enum = "0.7.6"
+serde.workspace = true

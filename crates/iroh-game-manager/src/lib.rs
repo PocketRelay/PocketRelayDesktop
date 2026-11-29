@@ -1,23 +1,20 @@
-use std::{collections::HashMap, io::ErrorKind::Deadlock, sync::Arc};
+use std::{collections::HashMap, sync::Arc};
 
 use futures::StreamExt;
-use iroh::{Endpoint, EndpointAddr, endpoint::presets, protocol::Router};
-use iroh_gossip::{Gossip, GossipReceiver, GossipSender, GossipTopic, Message, TopicId};
-use pocket_relay_desktop_local_socket_tunnel::{
-    SocketMessage, SocketTunnelPool, SocketTunnelPoolOwner,
-};
+use iroh::{Endpoint, endpoint::presets, protocol::Router};
+use iroh_gossip::{Gossip, GossipReceiver, Message};
+use pocket_relay_desktop_local_socket_tunnel::SocketTunnelPoolOwner;
 use pocket_relay_desktop_services::{
     models::{
         game_manager::{GameId, GameSettings, GameState},
-        game_rules::RuleSet,
         users::UserId,
     },
-    services::game_manager::{GameManagerGame, GameManagerService},
+    services::game_manager::{GameManagerGame, GameManagerService, MatchmakingChannel},
 };
-use tokio::sync::{Mutex, mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot};
 
 use crate::{
-    game::{IrohGame, IrohGamePlayer},
+    game::{IrohGame, IrohGamePlayer, IrohGameState},
     game_protocol::GameProtocolHandler,
     gossip::{AnnounceGameMessage, GossipMessage, TOPIC_ID},
     state::IrohGameManagerState,
@@ -25,12 +22,15 @@ use crate::{
 
 pub mod game;
 pub mod game_protocol;
+pub mod game_protocol_actor;
+pub mod game_protocol_codec;
 pub mod gossip;
 pub mod state;
 
 pub struct IrohGameManager {
     endpoint: Endpoint,
 
+    #[allow(unused)]
     router: Router,
 
     /// Shared state of the game manager
@@ -47,7 +47,6 @@ impl IrohGameManager {
 
         let topic = gossip.subscribe(TOPIC_ID, vec![]).await?;
         let (gossip_tx, gossip_rx) = topic.split();
-
         let state = Arc::new(IrohGameManagerState::new(
             endpoint.clone(),
             gossip_tx,
@@ -121,48 +120,55 @@ impl GameManagerService for IrohGameManager {
         attributes: HashMap<String, String>,
         setting: GameSettings,
     ) -> anyhow::Result<GameManagerGame> {
+        // TODO: Source from auth component
+        let name = "test-player".to_string();
+
         let public = setting.contains(GameSettings::OPEN_TO_MATCHMAKING);
         let (event_tx, event_rx) = mpsc::unbounded_channel();
 
         let host_player = IrohGamePlayer {
             addr: self.endpoint.id(),
             actor: None,
+            name,
         };
 
         let players = vec![host_player];
+
+        // TODO: Randomly generated seed
+        let seed = 1;
 
         let game = IrohGame {
             host: true,
             host_addr: self.endpoint.addr(),
             players,
             event_tx,
-            state: GameState::default(),
-            setting,
-            attributes: attributes.clone(),
-            // TODO: Randomly generate seed
-            seed: 1,
+            state: IrohGameState::new(setting, attributes.clone(), seed),
         };
 
+        let state_snapshot = game.state.clone();
         self.state.set_game(game).await;
 
         if public {
             self.state
-                .announce_match(self.endpoint.addr(), attributes, setting)
+                .announce_match(self.endpoint.addr(), state_snapshot)
                 .await?;
         }
 
         Ok(GameManagerGame { events: event_rx })
     }
 
-    async fn begin_matchmaking(&self, rules: Vec<(String, String)>) -> anyhow::Result<()> {
-        // Announce to the network we are matchmaking
-        self.state.announce_matchmaking(rules.clone()).await?;
+    async fn begin_matchmaking(
+        &self,
+        rules: Vec<(String, String)>,
+    ) -> anyhow::Result<MatchmakingChannel> {
+        // TODO: Source from auth component
+        let name = "test-player".to_string();
+
+        let (event_tx, event_rx) = mpsc::unbounded_channel();
 
         // Start background channel for completing matchmaking
         let (tx, rx) = oneshot::channel::<AnnounceGameMessage>();
-
-        let rules = RuleSet::new(rules);
-        self.state.begin_matchmaking(rules, tx).await;
+        self.state.begin_matchmaking(rules, tx).await?;
 
         let state = self.state.clone();
 
@@ -174,7 +180,7 @@ impl GameManagerService for IrohGameManager {
                 Err(_) => return,
             };
 
-            let game = match state.try_establish_game(message).await {
+            let game = match state.try_establish_game(name, event_tx, message).await {
                 Ok(value) => value,
                 Err(error) => {
                     tracing::error!(?error, "failed to establish game from matchmaking");
@@ -183,11 +189,12 @@ impl GameManagerService for IrohGameManager {
                 }
             };
 
-            // TODO: Try connecting to host and reserving slot, on reserve failure we must re-enter the
-            // matchmaking queue
+            state.set_game(game).await;
+
+            // TODO: Publish game matchmaking complete and send setup events
         });
 
-        Ok(())
+        Ok(MatchmakingChannel { events: event_rx })
     }
 
     async fn cancel_matchmaking(&self) -> anyhow::Result<()> {
@@ -197,33 +204,67 @@ impl GameManagerService for IrohGameManager {
 
     async fn set_game_settings(
         &self,
-        game_id: GameId,
+        _game_id: GameId,
         settings: GameSettings,
     ) -> anyhow::Result<()> {
-        // TODO: Update tracked game state and notify peers
+        let game = &mut *self.state.game.lock().await;
+        let game = match game.as_mut() {
+            Some(value) => value,
+            None => anyhow::bail!("not in a game"),
+        };
+
+        if !game.host {
+            anyhow::bail!("only the host can alter the game");
+        }
+
+        game.state.setting = settings;
+        // TODO: Notify all players
+
         Ok(())
     }
 
     async fn set_game_attributes(
         &self,
-        game_id: GameId,
+        _game_id: GameId,
         attributes: HashMap<String, String>,
     ) -> anyhow::Result<()> {
+        let game = &mut *self.state.game.lock().await;
+        let game = match game.as_mut() {
+            Some(value) => value,
+            None => anyhow::bail!("not in a game"),
+        };
+
+        if !game.host {
+            anyhow::bail!("only the host can alter the game");
+        }
+
+        game.state.attributes = attributes;
+        // TODO: Notify all players
+        Ok(())
+    }
+
+    async fn set_game_state(&self, _game_id: GameId, state: GameState) -> anyhow::Result<()> {
+        let game = &mut *self.state.game.lock().await;
+        let game = match game.as_mut() {
+            Some(value) => value,
+            None => anyhow::bail!("not in a game"),
+        };
+
+        if !game.host {
+            anyhow::bail!("only the host can alter the game");
+        }
+
+        game.state.state = state;
+        // TODO: Notify all players
+        Ok(())
+    }
+
+    async fn remove_player(&self, _game_id: GameId, _player_id: UserId) -> anyhow::Result<()> {
         // TODO: Update tracked game state and notify peers
         Ok(())
     }
 
-    async fn set_game_state(&self, game_id: GameId, state: GameState) -> anyhow::Result<()> {
-        // TODO: Update tracked game state and notify peers
-        Ok(())
-    }
-
-    async fn remove_player(&self, game_id: GameId, player_id: UserId) -> anyhow::Result<()> {
-        // TODO: Update tracked game state and notify peers
-        Ok(())
-    }
-
-    async fn add_admin_player(&self, game_id: GameId, player_id: UserId) -> anyhow::Result<()> {
+    async fn add_admin_player(&self, _game_id: GameId, _player_id: UserId) -> anyhow::Result<()> {
         // TODO: Update tracked game state and notify peers
         Ok(())
     }

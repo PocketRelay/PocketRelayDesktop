@@ -52,6 +52,10 @@ pub struct GameManagerGame {
     pub events: mpsc::UnboundedReceiver<GameManagerEvent>,
 }
 
+pub struct MatchmakingChannel {
+    pub events: mpsc::UnboundedReceiver<GameManagerEvent>,
+}
+
 /// Service for game management
 #[async_trait::async_trait]
 pub trait GameManagerService: Send + Sync + 'static {
@@ -61,7 +65,10 @@ pub trait GameManagerService: Send + Sync + 'static {
         setting: GameSettings,
     ) -> anyhow::Result<GameManagerGame>;
 
-    async fn begin_matchmaking(&self, rules: Vec<(String, String)>) -> anyhow::Result<()>;
+    async fn begin_matchmaking(
+        &self,
+        rules: Vec<(String, String)>,
+    ) -> anyhow::Result<MatchmakingChannel>;
 
     async fn cancel_matchmaking(&self) -> anyhow::Result<()>;
 

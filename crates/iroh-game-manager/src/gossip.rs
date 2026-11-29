@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use iroh::EndpointAddr;
 use iroh_gossip::TopicId;
-use pocket_relay_desktop_services::models::game_manager::GameSettings;
+use pocket_relay_desktop_services::models::game_manager::{GameSettings, GameState};
 use serde::{Deserialize, Serialize};
 
 // MD5 hash of "pocket-relay:1" for gossip topic ID
@@ -22,6 +22,8 @@ pub enum GossipMessage {
 pub struct AnnounceGameMessage {
     /// Addresses of the game host
     pub host: EndpointAddr,
+    /// Current state of the game
+    pub state: GameState,
     /// Attributes of the game
     pub attributes: HashMap<String, String>,
     /// Settings of the game

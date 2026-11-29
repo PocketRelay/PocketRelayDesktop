@@ -4,7 +4,9 @@ use serde::{Deserialize, Serialize};
 
 pub type GameId = u64;
 
-#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, FromPrimitive, IntoPrimitive)]
+#[derive(
+    Default, Debug, Clone, Copy, PartialEq, Eq, FromPrimitive, IntoPrimitive, Serialize, Deserialize,
+)]
 #[repr(u8)]
 pub enum GameState {
     /// Data structure just created

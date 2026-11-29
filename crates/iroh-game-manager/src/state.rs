@@ -1,21 +1,30 @@
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 
+use anyhow::Context;
 use iroh::{Endpoint, EndpointAddr, EndpointId};
 use iroh_gossip::GossipSender;
 use pocket_relay_desktop_local_socket_tunnel::SocketTunnelPool;
-use pocket_relay_desktop_services::models::{game_manager::GameSettings, game_rules::RuleSet};
-use tokio::sync::{Mutex, oneshot};
+use pocket_relay_desktop_services::{
+    models::game_rules::RuleSet, services::game_manager::GameManagerEvent,
+};
+use tokio::sync::{Mutex, mpsc, oneshot};
+use tokio_util::codec::{FramedRead, FramedWrite};
 
 use crate::{
-    game::{AcceptActorResult, IrohGame, IrohGamePlayer, MAX_PLAYERS},
-    game_protocol::{self, GameProtocolActorRef},
+    game::{
+        GameIneligibleReason, IrohGame, IrohGameActorAccepted, IrohGamePlayer,
+        IrohGamePlayerSnapshot, IrohGameState,
+    },
+    game_protocol::{self, GameProtocolActor, GameProtocolActorRef, request_response},
+    game_protocol_actor::create_game_protocol_actor_writer,
+    game_protocol_codec::{GameProtocolCodec, GameProtocolMessage, GameProtocolMessageJoin},
     gossip::{AnnounceGameMessage, AnnounceMatchmakingMessage, GossipMessage},
 };
 
 #[derive(Debug)]
 pub struct IrohGameManagerState {
     endpoint: Endpoint,
-    game: Mutex<Option<IrohGame>>,
+    pub game: Mutex<Option<IrohGame>>,
     gossip_tx: Mutex<GossipSender>,
     matchmaking: Mutex<Option<MatchmakingState>>,
     pub pool: Arc<SocketTunnelPool>,
@@ -42,6 +51,7 @@ struct MatchmakingState {
 }
 
 impl IrohGameManagerState {
+    /// Announce to the gossip network that we are matchmaking for the provided rule set
     pub async fn announce_matchmaking(&self, rules: Vec<(String, String)>) -> anyhow::Result<()> {
         let message = GossipMessage::AnnounceMatchmaking(AnnounceMatchmakingMessage { rules });
         let message = serde_json::to_vec(&message)?;
@@ -52,25 +62,25 @@ impl IrohGameManagerState {
         Ok(())
     }
 
+    /// Announce to the gossip network the current state of our match
     pub async fn announce_match(
         &self,
         host: EndpointAddr,
-        attributes: HashMap<String, String>,
-        setting: GameSettings,
+        state: IrohGameState,
     ) -> anyhow::Result<()> {
         let message = GossipMessage::AnnounceGame(AnnounceGameMessage {
             host,
-            attributes,
-            setting,
+            state: state.state,
+            attributes: state.attributes,
+            setting: state.setting,
         });
         let message = serde_json::to_vec(&message)?;
-
         let gossip_tx = &mut *self.gossip_tx.lock().await;
         gossip_tx.broadcast(message.into()).await?;
-
         Ok(())
     }
 
+    /// Attempts to complete matchmaking using a game that was discovered through gossip
     pub async fn try_complete_matchmaking(
         &self,
         message: AnnounceGameMessage,
@@ -99,13 +109,14 @@ impl IrohGameManagerState {
         Ok(())
     }
 
+    /// Checks the current match against the matchmaking request to see if
+    /// we should announce our match for the user
     pub async fn try_response_matchmaking_announce(
         &self,
         message: AnnounceMatchmakingMessage,
     ) -> anyhow::Result<()> {
-        let (host_addr, attributes, setting) = {
+        let (host_addr, state) = {
             let game = &mut *self.game.lock().await;
-
             let game = match game.as_ref() {
                 Some(value) => value,
 
@@ -113,89 +124,164 @@ impl IrohGameManagerState {
                 None => return Ok(()),
             };
 
-            let full = game.players.len() == MAX_PLAYERS;
-            if full {
+            if game.check_joinable().is_err() {
                 return Ok(());
             }
 
-            (
-                game.host_addr.clone(),
-                game.attributes.clone(),
-                game.setting,
-            )
+            (game.host_addr.clone(), game.state.clone())
         };
 
         // TODO: Check that the game is not full before responding to the announcement
 
         let game_rules = RuleSet::new(message.rules);
 
-        let matches = game_rules.matches(&attributes);
+        let matches = game_rules.matches(&state.attributes);
         if matches {
-            self.announce_match(host_addr, attributes, setting).await?;
+            self.announce_match(host_addr, state).await?;
         }
 
         Ok(())
     }
 
+    /// Enters the matchmaking state with the provided rules and announces them
     pub async fn begin_matchmaking(
         &self,
-        rules: RuleSet,
+        rules: Vec<(String, String)>,
         tx: oneshot::Sender<AnnounceGameMessage>,
-    ) {
-        let value = &mut *self.matchmaking.lock().await;
-        *value = Some(MatchmakingState {
-            target_rules: rules,
-            notifier: Some(tx),
-        });
+    ) -> anyhow::Result<()> {
+        // Initialize our rule set and return channel
+        {
+            let rules: RuleSet = RuleSet::new(rules.clone());
+            let value = &mut *self.matchmaking.lock().await;
+            *value = Some(MatchmakingState {
+                target_rules: rules,
+                notifier: Some(tx),
+            });
+        }
+
+        // Announce to the network we are matchmaking
+        self.announce_matchmaking(rules).await?;
+        Ok(())
     }
 
+    /// Clears the matchmaking state to stop accepting matches
     pub async fn cancel_matchmaking(&self) {
         let value = &mut *self.matchmaking.lock().await;
         *value = None;
     }
 
+    /// Sets the active [IrohGame] instance
     pub async fn set_game(&self, game: IrohGame) {
         let value = &mut *self.game.lock().await;
         *value = Some(game);
     }
 
+    /// Attempts to accept an actor into the game (Host only)
     pub async fn try_accept_actor(
         &self,
         addr: EndpointId,
         actor: GameProtocolActorRef,
-    ) -> anyhow::Result<AcceptActorResult> {
+        name: String,
+    ) -> Result<IrohGameActorAccepted, GameIneligibleReason> {
         let game = &mut *self.game.lock().await;
         let game = match game.as_mut() {
             Some(value) => value,
-            None => anyhow::bail!("cannot accept an actor, no game is present"),
+            None => return Err(GameIneligibleReason::NoGame),
         };
 
-        let full = game.players.len() == MAX_PLAYERS;
-        if full {
-            return Ok(AcceptActorResult::FullGame);
-        }
+        game.check_joinable()?;
 
+        let index = game.players.len();
         game.players.push(IrohGamePlayer {
             addr,
             actor: Some(actor),
+            name,
         });
 
-        Ok(AcceptActorResult::Accepted)
+        let state = game.state.clone();
+        let players = game
+            .players
+            .iter()
+            .map(|player| IrohGamePlayerSnapshot {
+                addr: player.addr,
+                name: player.name.clone(),
+            })
+            .collect();
+
+        Ok(IrohGameActorAccepted {
+            index,
+            state,
+            players,
+        })
     }
 
+    /// Attempts to establish a joined slot in a game to construct a game instance
     pub async fn try_establish_game(
-        &self,
+        self: &Arc<Self>,
+        name: String,
+        event_tx: mpsc::UnboundedSender<GameManagerEvent>,
         game_message: AnnounceGameMessage,
     ) -> anyhow::Result<IrohGame> {
         let host_connection = self
             .endpoint
-            .connect(game_message.host, game_protocol::ALPN)
+            .connect(game_message.host.clone(), game_protocol::ALPN)
             .await?;
 
-        // TODO: Send join message
-        // Read result
-        // Accept game if possible
+        let (write, read) = host_connection.accept_bi().await.unwrap();
 
-        todo!()
+        let mut read = FramedRead::new(read, GameProtocolCodec);
+        let mut write = FramedWrite::new(write, GameProtocolCodec);
+
+        let response = request_response(
+            &mut read,
+            &mut write,
+            GameProtocolMessage::Join(GameProtocolMessageJoin { name }),
+        )
+        .await
+        .context("failed to complete join")?;
+
+        let game_joined = match response {
+            GameProtocolMessage::Joined(value) => value,
+            GameProtocolMessage::JoinFailed(msg) => {
+                anyhow::bail!("failed to join: {}", msg.reason);
+            }
+            _ => anyhow::bail!("unexpected message"),
+        };
+
+        let mut players: Vec<IrohGamePlayer> = game_joined
+            .players
+            .into_iter()
+            .map(|player| IrohGamePlayer {
+                addr: player.addr,
+                name: player.name,
+                actor: None,
+            })
+            .collect();
+
+        // Transfer the host connection to an actor and update the host player
+        if let Some(host) = players.first_mut() {
+            let msg_tx = create_game_protocol_actor_writer(write);
+            let actor = GameProtocolActor::new(host_connection, read, msg_tx, self.clone());
+            let actor_ref = actor.actor_ref.clone();
+
+            actor.start();
+
+            host.actor = Some(actor_ref);
+        }
+
+        let game = IrohGame {
+            host: false,
+            host_addr: game_message.host,
+            players,
+            event_tx,
+            state: IrohGameState {
+                state: game_joined.state,
+                setting: game_joined.setting,
+                attributes: game_joined.attributes,
+                seed: game_joined.seed,
+            },
+        };
+
+        Ok(game)
     }
 }

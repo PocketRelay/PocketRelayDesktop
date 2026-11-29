@@ -5,6 +5,8 @@ use pocket_relay_desktop_services::{
     models::game_manager::{GameSettings, GameState},
     services::game_manager::GameManagerEvent,
 };
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
 use tokio::sync::mpsc;
 
 use crate::game_protocol::GameProtocolActorRef;
@@ -25,6 +27,36 @@ pub struct IrohGame {
     /// Event sender to send events back to the session
     pub event_tx: mpsc::UnboundedSender<GameManagerEvent>,
 
+    /// State of the game
+    pub state: IrohGameState,
+}
+
+impl IrohGame {
+    pub fn check_joinable(&self) -> Result<(), GameIneligibleReason> {
+        let full = self.players.len() == MAX_PLAYERS;
+        if full {
+            return Err(GameIneligibleReason::Full);
+        }
+
+        // TODO: Check game state allows joining
+        let game_state_allows_joining = true;
+        if !game_state_allows_joining {
+            return Err(GameIneligibleReason::DisallowedState);
+        }
+
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct IrohGameActorAccepted {
+    pub index: usize,
+    pub state: IrohGameState,
+    pub players: Vec<IrohGamePlayerSnapshot>,
+}
+
+#[derive(Debug, Clone)]
+pub struct IrohGameState {
     /// Current game state
     pub state: GameState,
     /// Settings of the game
@@ -35,15 +67,41 @@ pub struct IrohGame {
     pub seed: u32,
 }
 
+impl IrohGameState {
+    pub fn new(setting: GameSettings, attributes: HashMap<String, String>, seed: u32) -> Self {
+        Self {
+            state: Default::default(),
+            setting,
+            attributes,
+            seed,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct IrohGamePlayer {
     /// Address of the player
     pub addr: EndpointId,
     /// Reference to the actor
     pub actor: Option<GameProtocolActorRef>,
+    /// Name of the player
+    pub name: String,
 }
 
-pub enum AcceptActorResult {
-    FullGame,
-    Accepted,
+#[derive(Debug, Clone)]
+pub struct IrohGamePlayerSnapshot {
+    /// Address of the player
+    pub addr: EndpointId,
+    /// Name of the player
+    pub name: String,
+}
+
+#[derive(Debug, Error, Serialize, Deserialize)]
+pub enum GameIneligibleReason {
+    #[error("game is full")]
+    Full,
+    #[error("current game state is not joinable")]
+    DisallowedState,
+    #[error("game does not exist")]
+    NoGame,
 }

@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use anyhow::Context;
 use iroh::{EndpointAddr, EndpointId};
 use pocket_relay_desktop_services::{
     models::game_manager::{GameSettings, GameState},
@@ -9,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::sync::mpsc;
 
-use crate::game_protocol::GameProtocolActorRef;
+use crate::{game_protocol::GameProtocolActorRef, game_protocol_codec::GameProtocolMessage};
 
 pub const MAX_PLAYERS: usize = 4;
 
@@ -42,6 +43,23 @@ impl IrohGame {
         let game_state_allows_joining = true;
         if !game_state_allows_joining {
             return Err(GameIneligibleReason::DisallowedState);
+        }
+
+        Ok(())
+    }
+
+    pub fn emit_game_event(&self, event: GameManagerEvent) -> anyhow::Result<()> {
+        self.event_tx
+            .send(event.clone())
+            .context("event channel is closed")?;
+
+        for player in self.players.iter().skip(1) {
+            if let Some(actor) = player.actor.as_ref() {
+                // Handle a client has lost connection
+                _ = actor
+                    .tx
+                    .send(GameProtocolMessage::GameManagerEvent(event.clone()));
+            }
         }
 
         Ok(())

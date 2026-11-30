@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
 use crate::models::{
@@ -7,7 +8,7 @@ use crate::models::{
     users::UserId,
 };
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum GameManagerEvent {
     /// Sent to players upon game setup complete
     GameSetup(GameSetupEvent),
@@ -33,20 +34,36 @@ pub enum GameManagerEvent {
 
     AdminListChanged,
 
-    GameStateChange,
     GameReportingIdChange,
-    GameSettingsChange,
-    GameAttributesChange,
+
+    GameStateChange(GameStateChangeEvent),
+    GameSettingsChange(GameSettingsChangeEvent),
+    GameAttributesChange(GameAttributesChangeEvent),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GameSetupEvent {}
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AddUserSubEvent {}
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PlayerJoiningEvent {}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GameStateChangeEvent {
+    pub state: GameState,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GameSettingsChangeEvent {
+    pub settings: GameSettings,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GameAttributesChangeEvent {
+    pub attributes: HashMap<String, String>,
+}
 
 pub struct GameManagerGame {
     pub events: mpsc::UnboundedReceiver<GameManagerEvent>,

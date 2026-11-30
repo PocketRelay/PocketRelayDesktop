@@ -176,6 +176,25 @@ impl IrohGameManagerState {
         *value = Some(game);
     }
 
+    /// Forwards a game manager message received over the network through the
+    /// game event channel
+    pub async fn forward_game_manager_event(
+        &self,
+        game_event: GameManagerEvent,
+    ) -> anyhow::Result<()> {
+        let game = &mut *self.game.lock().await;
+        let game = match game {
+            Some(game) => game,
+            None => anyhow::bail!("no active game"),
+        };
+
+        game.event_tx
+            .send(game_event)
+            .context("event channel closed")?;
+
+        Ok(())
+    }
+
     /// Attempts to accept an actor into the game (Host only)
     pub async fn try_accept_actor(
         &self,

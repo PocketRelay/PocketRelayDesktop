@@ -2,7 +2,10 @@ use std::collections::HashMap;
 
 use bytes::{Buf, BufMut, Bytes};
 use iroh::EndpointId;
-use pocket_relay_desktop_services::models::game_manager::{GameSettings, GameState};
+use pocket_relay_desktop_services::{
+    models::game_manager::{GameSettings, GameState},
+    services::game_manager::GameManagerEvent,
+};
 use serde::{Deserialize, Serialize};
 use tokio_util::codec::{Decoder, Encoder};
 
@@ -19,21 +22,16 @@ pub enum GameProtocolMessage {
     /// Message for a failed join
     JoinFailed(GameProtocolMessageJoinFailed),
 
-    /// Message notification that game settings have changed
-    SetGameSettings(GameProtocolMessageSetGameSettings),
-
     /// Message data to be transmitted to the host
     Data(GameProtocolMessageData),
+
+    /// Message to share a game manager event
+    GameManagerEvent(GameManagerEvent),
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct GameProtocolMessageJoin {
     pub name: String,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct GameProtocolMessageSetGameSettings {
-    pub settings: GameSettings,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

@@ -9,7 +9,10 @@ use pocket_relay_desktop_services::{
         game_manager::{GameId, GameSettings, GameState},
         users::UserId,
     },
-    services::game_manager::{GameManagerGame, GameManagerService, MatchmakingChannel},
+    services::game_manager::{
+        GameAttributesChangeEvent, GameManagerEvent, GameManagerGame, GameManagerService,
+        GameSettingsChangeEvent, GameStateChangeEvent, MatchmakingChannel,
+    },
 };
 use tokio::sync::{mpsc, oneshot};
 
@@ -218,7 +221,9 @@ impl GameManagerService for IrohGameManager {
         }
 
         game.state.setting = settings;
-        // TODO: Notify all players
+        game.emit_game_event(GameManagerEvent::GameSettingsChange(
+            GameSettingsChangeEvent { settings },
+        ))?;
 
         Ok(())
     }
@@ -238,8 +243,11 @@ impl GameManagerService for IrohGameManager {
             anyhow::bail!("only the host can alter the game");
         }
 
-        game.state.attributes = attributes;
-        // TODO: Notify all players
+        game.state.attributes = attributes.clone();
+        game.emit_game_event(GameManagerEvent::GameAttributesChange(
+            GameAttributesChangeEvent { attributes },
+        ))?;
+
         Ok(())
     }
 
@@ -255,7 +263,10 @@ impl GameManagerService for IrohGameManager {
         }
 
         game.state.state = state;
-        // TODO: Notify all players
+        game.emit_game_event(GameManagerEvent::GameStateChange(GameStateChangeEvent {
+            state,
+        }))?;
+
         Ok(())
     }
 

@@ -204,6 +204,12 @@ impl GameProtocolActor {
                 }
             }
 
+            GameProtocolMessage::GameManagerEvent(event) => {
+                if let Err(error) = self.state.forward_game_manager_event(event).await {
+                    tracing::error!(?error, "failed to forward game manager event");
+                }
+            }
+
             _ => {}
         }
 

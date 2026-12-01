@@ -1,7 +1,15 @@
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
-use pocket_relay_desktop_blaze_networking::{Extension, ServerResult};
-use pocket_relay_desktop_services::services::game_manager::GameManagerService;
+use pocket_relay_desktop_blaze_networking::{
+    Blaze, BlazeError, Extension, GlobalError, ServerResult,
+};
+use pocket_relay_desktop_services::services::{
+    game_manager::{GameManagerEvent, GameManagerService},
+    users::UsersService,
+};
+use tokio::sync::mpsc;
+
+use crate::blaze::{models::game_manager::CreateGameRequest, session::SessionLink};
 
 pub async fn handle_join_game() {
     todo!("handle joining an existing game through another player (used by invite system only)")
@@ -12,11 +20,40 @@ pub async fn handle_get_game_data() {
 }
 
 pub async fn handle_create_game(
+    session: SessionLink,
+    Extension(users_service): Extension<Arc<dyn UsersService>>,
     Extension(game_manager): Extension<Arc<dyn GameManagerService>>,
+    Blaze(request): Blaze<CreateGameRequest>,
 ) -> ServerResult<()> {
-    // game_manager.create_game();
+    let user = users_service.get_self_user().await.map_err(|error| {
+        tracing::error!(?error, "failed to obtain self user");
+        BlazeError::from(GlobalError::System)
+    })?;
+
+    let attributes: HashMap<String, String> = request.attributes.into_iter().collect();
+
+    let game = game_manager
+        .create_game(attributes, request.setting)
+        .await
+        .map_err(|error| {
+            tracing::error!(?error, "failed to create game");
+            BlazeError::from(GlobalError::System)
+        })?;
+
+    tokio::spawn(handle_game_manager_session(session, game.events));
+
     Ok(())
 }
+
+async fn handle_game_manager_session(
+    session: SessionLink,
+    mut rx: mpsc::UnboundedReceiver<GameManagerEvent>,
+) {
+    while let Some(msg) = rx.recv().await {
+        // TODO
+    }
+}
+
 pub async fn handle_set_attributes(
     Extension(game_manager): Extension<Arc<dyn GameManagerService>>,
 ) -> ServerResult<()> {

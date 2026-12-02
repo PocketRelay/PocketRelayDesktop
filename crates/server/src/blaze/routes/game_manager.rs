@@ -9,7 +9,10 @@ use pocket_relay_desktop_services::services::{
 };
 use tokio::sync::mpsc;
 
-use crate::blaze::{models::game_manager::CreateGameRequest, session::SessionLink};
+use crate::blaze::{
+    models::game_manager::{CreateGameRequest, SetAttributesRequest, SetSettingRequest},
+    session::SessionLink,
+};
 
 pub async fn handle_join_game() {
     todo!("handle joining an existing game through another player (used by invite system only)")
@@ -55,9 +58,16 @@ async fn handle_game_manager_session(
 }
 
 pub async fn handle_set_attributes(
+    Blaze(request): Blaze<SetAttributesRequest>,
     Extension(game_manager): Extension<Arc<dyn GameManagerService>>,
 ) -> ServerResult<()> {
-    // game_manager.set_game_attributes(game_id, attributes);
+    game_manager
+        .set_game_attributes(request.game_id, request.attributes.into_iter().collect())
+        .await
+        .map_err(|error| {
+            tracing::error!(?error, "failed to set game attributes");
+            BlazeError::from(GlobalError::System)
+        })?;
     Ok(())
 }
 
@@ -69,9 +79,16 @@ pub async fn handle_advance_game_state(
 }
 
 pub async fn handle_set_game_settings(
+    Blaze(request): Blaze<SetSettingRequest>,
     Extension(game_manager): Extension<Arc<dyn GameManagerService>>,
 ) -> ServerResult<()> {
-    // game_manager.set_game_settings(game_id, settings);
+    game_manager
+        .set_game_settings(request.game_id, request.setting)
+        .await
+        .map_err(|error| {
+            tracing::error!(?error, "failed to set game settings");
+            BlazeError::from(GlobalError::System)
+        })?;
     Ok(())
 }
 

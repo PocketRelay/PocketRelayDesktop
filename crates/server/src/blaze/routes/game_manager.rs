@@ -3,6 +3,7 @@ use std::{collections::HashMap, sync::Arc};
 use pocket_relay_desktop_blaze_networking::{
     Blaze, BlazeError, Extension, GlobalError, ServerResult,
 };
+use pocket_relay_desktop_local_socket_tunnel::SocketTunnelPool;
 use pocket_relay_desktop_services::services::{
     game_manager::{GameManagerEvent, GameManagerService},
     users::UsersService,
@@ -24,6 +25,7 @@ pub async fn handle_get_game_data() {
 
 pub async fn handle_create_game(
     session: SessionLink,
+    Extension(socket_tunnel_pool): Extension<Arc<SocketTunnelPool>>,
     Extension(users_service): Extension<Arc<dyn UsersService>>,
     Extension(game_manager): Extension<Arc<dyn GameManagerService>>,
     Blaze(request): Blaze<CreateGameRequest>,
@@ -43,17 +45,36 @@ pub async fn handle_create_game(
             BlazeError::from(GlobalError::System)
         })?;
 
-    tokio::spawn(handle_game_manager_session(session, game.events));
+    tokio::spawn(handle_game_manager_session(
+        session,
+        socket_tunnel_pool,
+        game.events,
+    ));
 
     Ok(())
 }
 
 async fn handle_game_manager_session(
     session: SessionLink,
+    socket_tunnel_pool: Arc<SocketTunnelPool>,
     mut rx: mpsc::UnboundedReceiver<GameManagerEvent>,
 ) {
     while let Some(msg) = rx.recv().await {
-        // TODO
+        match msg {
+            GameManagerEvent::GameSetup(game_setup_event) => todo!(),
+            GameManagerEvent::AddUserSub(add_user_sub_event) => todo!(),
+            GameManagerEvent::PlayerJoining(player_joining_event) => todo!(),
+            GameManagerEvent::PlayerStateChange => todo!(),
+            GameManagerEvent::PlayerJoinComplete => todo!(),
+            GameManagerEvent::AddAdminPlayer => todo!(),
+            GameManagerEvent::PlayerRemoved => todo!(),
+            GameManagerEvent::RemoveUserSub => todo!(),
+            GameManagerEvent::AdminListChanged => todo!(),
+            GameManagerEvent::GameReportingIdChange => todo!(),
+            GameManagerEvent::GameStateChange(game_state_change_event) => todo!(),
+            GameManagerEvent::GameSettingsChange(game_settings_change_event) => todo!(),
+            GameManagerEvent::GameAttributesChange(game_attributes_change_event) => todo!(),
+        }
     }
 }
 

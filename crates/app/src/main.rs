@@ -78,6 +78,8 @@ fn main() -> anyhow::Result<()> {
             }
         };
 
+        let socket_tunnel_pool = sockets_pool.pool.clone();
+
         let iroh_game_manager = Tokio::block_on(cx, IrohGameManager::create(sockets_pool));
         let iroh_game_manager = match iroh_game_manager {
             Ok(value) => value,
@@ -96,7 +98,7 @@ fn main() -> anyhow::Result<()> {
 
         let game_manager_service: Box<dyn GameManagerService> = Box::new(iroh_game_manager);
 
-        let blaze_dependencies = BlazeServerDependencies { users_service, game_manager_service };
+        let blaze_dependencies = BlazeServerDependencies { users_service, game_manager_service, socket_tunnel_pool };
         let services = Tokio::block_on(cx, Services::start(blaze_dependencies));
         let services = match services {
             Ok(value) => value,

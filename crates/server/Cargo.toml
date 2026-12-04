@@ -13,6 +13,7 @@ pocket-relay-desktop-core.workspace = true
 pocket-relay-desktop-blaze-networking.workspace = true
 pocket-relay-desktop-client-rpc.workspace = true
 pocket-relay-desktop-services.workspace = true
+pocket-relay-desktop-local-socket-tunnel.workspace = true
 
 tdf.workspace = true
 bytes.workspace = true

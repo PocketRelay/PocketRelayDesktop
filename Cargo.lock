@@ -6251,6 +6251,7 @@ dependencies = [
  "pocket-relay-desktop-blaze-networking",
  "pocket-relay-desktop-client-rpc",
  "pocket-relay-desktop-core",
+ "pocket-relay-desktop-local-socket-tunnel",
  "pocket-relay-desktop-services",
  "serde",
  "serde_json",

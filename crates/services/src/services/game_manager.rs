@@ -5,7 +5,7 @@ use tokio::sync::mpsc;
 
 use crate::models::{
     game_manager::{GameId, GameSettings, GameState},
-    users::UserId,
+    users::{UserDto, UserId},
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -78,12 +78,14 @@ pub struct MatchmakingChannel {
 pub trait GameManagerService: Send + Sync + 'static {
     async fn create_game(
         &self,
+        user: UserDto,
         attributes: HashMap<String, String>,
         setting: GameSettings,
     ) -> anyhow::Result<GameManagerGame>;
 
     async fn begin_matchmaking(
         &self,
+        user: UserDto,
         rules: Vec<(String, String)>,
     ) -> anyhow::Result<MatchmakingChannel>;
 

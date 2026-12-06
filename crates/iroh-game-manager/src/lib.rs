@@ -7,7 +7,7 @@ use pocket_relay_desktop_local_socket_tunnel::SocketTunnelPoolOwner;
 use pocket_relay_desktop_services::{
     models::{
         game_manager::{GameId, GameSettings, GameState},
-        users::UserId,
+        users::{UserDto, UserId},
     },
     services::game_manager::{
         GameAttributesChangeEvent, GameManagerEvent, GameManagerGame, GameManagerService,
@@ -120,19 +120,17 @@ impl IrohGameManager {
 impl GameManagerService for IrohGameManager {
     async fn create_game(
         &self,
+        user: UserDto,
         attributes: HashMap<String, String>,
         setting: GameSettings,
     ) -> anyhow::Result<GameManagerGame> {
-        // TODO: Source from auth component
-        let name = "test-player".to_string();
-
         let public = setting.contains(GameSettings::OPEN_TO_MATCHMAKING);
         let (event_tx, event_rx) = mpsc::unbounded_channel();
 
         let host_player = IrohGamePlayer {
             addr: self.endpoint.id(),
             actor: None,
-            name,
+            name: user.username,
         };
 
         let players = vec![host_player];
@@ -148,6 +146,11 @@ impl GameManagerService for IrohGameManager {
             state: IrohGameState::new(setting, attributes.clone(), seed),
         };
 
+        // Add flow:
+        // - Subscribe the existing player to the added player
+        // - Notify all players except the joiner of the joining player
+        // - Send the game setup message
+
         let state_snapshot = game.state.clone();
         self.state.set_game(game).await;
 
@@ -162,11 +165,9 @@ impl GameManagerService for IrohGameManager {
 
     async fn begin_matchmaking(
         &self,
+        user: UserDto,
         rules: Vec<(String, String)>,
     ) -> anyhow::Result<MatchmakingChannel> {
-        // TODO: Source from auth component
-        let name = "test-player".to_string();
-
         let (event_tx, event_rx) = mpsc::unbounded_channel();
 
         // Start background channel for completing matchmaking
@@ -183,7 +184,7 @@ impl GameManagerService for IrohGameManager {
                 Err(_) => return,
             };
 
-            let game = match state.try_establish_game(name, event_tx, message).await {
+            let game = match state.try_establish_game(user, event_tx, message).await {
                 Ok(value) => value,
                 Err(error) => {
                     tracing::error!(?error, "failed to establish game from matchmaking");

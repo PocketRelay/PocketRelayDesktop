@@ -11,7 +11,9 @@ use pocket_relay_desktop_services::services::{
 use tokio::sync::mpsc;
 
 use crate::blaze::{
-    models::game_manager::{CreateGameRequest, SetAttributesRequest, SetSettingRequest},
+    models::game_manager::{
+        CreateGameRequest, CreateGameResponse, SetAttributesRequest, SetSettingRequest,
+    },
     session::SessionLink,
 };
 
@@ -29,7 +31,7 @@ pub async fn handle_create_game(
     Extension(users_service): Extension<Arc<dyn UsersService>>,
     Extension(game_manager): Extension<Arc<dyn GameManagerService>>,
     Blaze(request): Blaze<CreateGameRequest>,
-) -> ServerResult<()> {
+) -> ServerResult<Blaze<CreateGameResponse>> {
     let user = users_service.get_self_user().await.map_err(|error| {
         tracing::error!(?error, "failed to obtain self user");
         BlazeError::from(GlobalError::System)
@@ -38,7 +40,7 @@ pub async fn handle_create_game(
     let attributes: HashMap<String, String> = request.attributes.into_iter().collect();
 
     let game = game_manager
-        .create_game(attributes, request.setting)
+        .create_game(user, attributes, request.setting)
         .await
         .map_err(|error| {
             tracing::error!(?error, "failed to create game");
@@ -51,7 +53,7 @@ pub async fn handle_create_game(
         game.events,
     ));
 
-    Ok(())
+    Ok(Blaze(CreateGameResponse { game_id: 1 }))
 }
 
 async fn handle_game_manager_session(
@@ -61,7 +63,7 @@ async fn handle_game_manager_session(
 ) {
     while let Some(msg) = rx.recv().await {
         match msg {
-            GameManagerEvent::GameSetup(game_setup_event) => todo!(),
+            GameManagerEvent::GameSetup(game_setup_event) => {}
             GameManagerEvent::AddUserSub(add_user_sub_event) => todo!(),
             GameManagerEvent::PlayerJoining(player_joining_event) => todo!(),
             GameManagerEvent::PlayerStateChange => todo!(),

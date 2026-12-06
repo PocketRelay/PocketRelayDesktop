@@ -5,7 +5,8 @@ use iroh::{Endpoint, EndpointAddr, EndpointId};
 use iroh_gossip::GossipSender;
 use pocket_relay_desktop_local_socket_tunnel::SocketTunnelPool;
 use pocket_relay_desktop_services::{
-    models::game_rules::RuleSet, services::game_manager::GameManagerEvent,
+    models::{game_rules::RuleSet, users::UserDto},
+    services::game_manager::GameManagerEvent,
 };
 use tokio::sync::{Mutex, mpsc, oneshot};
 use tokio_util::codec::{FramedRead, FramedWrite};
@@ -237,7 +238,7 @@ impl IrohGameManagerState {
     /// Attempts to establish a joined slot in a game to construct a game instance
     pub async fn try_establish_game(
         self: &Arc<Self>,
-        name: String,
+        user: UserDto,
         event_tx: mpsc::UnboundedSender<GameManagerEvent>,
         game_message: AnnounceGameMessage,
     ) -> anyhow::Result<IrohGame> {
@@ -254,7 +255,9 @@ impl IrohGameManagerState {
         let response = request_response(
             &mut read,
             &mut write,
-            GameProtocolMessage::Join(GameProtocolMessageJoin { name }),
+            GameProtocolMessage::Join(GameProtocolMessageJoin {
+                name: user.username,
+            }),
         )
         .await
         .context("failed to complete join")?;

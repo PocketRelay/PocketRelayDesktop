@@ -6248,6 +6248,7 @@ dependencies = [
  "indoc",
  "iroh",
  "me3-coalesced-parser",
+ "parking_lot 0.13.0",
  "pocket-relay-desktop-blaze-networking",
  "pocket-relay-desktop-client-rpc",
  "pocket-relay-desktop-core",

@@ -73,8 +73,8 @@ pub async fn handle_post_auth(
     }))
 }
 
-pub async fn handle_ping() -> Blaze<PingResponse> {
-    // TODO: Update session alive state
+pub async fn handle_ping(session: SessionLink) -> Blaze<PingResponse> {
+    session.data.set_alive();
     let server_time = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or(Duration::ZERO)
@@ -94,13 +94,16 @@ pub async fn handle_fetch_client_config(
 }
 
 pub async fn handle_suspend_user_ping(
+    session: SessionLink,
     Blaze(SuspendPingRequest { time_value }): Blaze<SuspendPingRequest>,
 ) -> BlazeError {
     let res = match time_value.cmp(&90000000) {
         Ordering::Less => UtilError::SuspendPingTimeTooSmall,
         Ordering::Greater => UtilError::SuspendPingTimeTooLarge,
         Ordering::Equal => {
-            // TODO: Tell session to apply a ping grace period
+            session
+                .data
+                .set_keep_alive_grace(Duration::from_micros(time_value as u64));
 
             UtilError::PingSuspended
         }

@@ -15,7 +15,7 @@ use tokio::{net::TcpStream, spawn};
 use tokio_util::codec::Framed;
 use tracing::{Instrument, Span};
 
-use crate::debug_packet;
+use crate::{blaze::session_data::SessionData, debug_packet};
 
 pub type SessionLink = Arc<Session>;
 pub type WeakSessionLink = Weak<Session>;
@@ -27,8 +27,6 @@ pub struct Session {
     /// Data associated with the session
     pub data: SessionData,
 }
-
-pub struct SessionData {}
 
 impl Session {
     fn new(tx: BlazeTx, data: SessionData) -> Self {
@@ -42,7 +40,7 @@ impl Session {
             BlazeSocketFuture::new(Framed::new(io, PacketCodec::default()));
 
         let session_span = Span::current();
-        let data = SessionData {};
+        let data = SessionData::default();
 
         let blaze_future = blaze_future
             .inspect_err(|error| tracing::error!(?error, "error running blaze socket future"))
@@ -138,9 +136,9 @@ impl Future for SessionFuture<'_> {
 
         loop {
             // Poll checking if the connection has timed-out
-            // if this.session.data.poll_keep_alive_dead(cx) {
-            //     return Poll::Ready(());
-            // }
+            if this.session.data.poll_keep_alive_dead(cx) {
+                return Poll::Ready(());
+            }
 
             match &mut this.state {
                 SessionFutureState::Accept => {

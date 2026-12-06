@@ -12,7 +12,8 @@ use tokio::sync::mpsc;
 
 use crate::blaze::{
     models::game_manager::{
-        CreateGameRequest, CreateGameResponse, SetAttributesRequest, SetSettingRequest,
+        CreateGameRequest, CreateGameResponse, MatchmakingRequest, SetAttributesRequest,
+        SetSettingRequest, SetStateRequest,
     },
     session::SessionLink,
 };
@@ -96,14 +97,22 @@ pub async fn handle_set_attributes(
 
 pub async fn handle_advance_game_state(
     Extension(game_manager): Extension<Arc<dyn GameManagerService>>,
+    Blaze(request): Blaze<SetStateRequest>,
 ) -> ServerResult<()> {
-    // game_manager.set_game_state(game_id, state);
+    game_manager
+        .set_game_state(request.game_id, request.state)
+        .await
+        .map_err(|error| {
+            tracing::error!(?error, "failed to set game state");
+            BlazeError::from(GlobalError::System)
+        })?;
+
     Ok(())
 }
 
 pub async fn handle_set_game_settings(
-    Blaze(request): Blaze<SetSettingRequest>,
     Extension(game_manager): Extension<Arc<dyn GameManagerService>>,
+    Blaze(request): Blaze<SetSettingRequest>,
 ) -> ServerResult<()> {
     game_manager
         .set_game_settings(request.game_id, request.setting)
@@ -123,7 +132,7 @@ pub async fn handle_remove_player(
 }
 
 pub async fn handle_update_mesh_connection() {
-    todo!("handle updating the mesh connection status")
+    // todo!("handle updating the mesh connection status")
 }
 
 pub async fn handle_add_admin_player(
@@ -134,15 +143,40 @@ pub async fn handle_add_admin_player(
 }
 
 pub async fn handle_start_matchmaking(
+    session: SessionLink,
+    Extension(socket_tunnel_pool): Extension<Arc<SocketTunnelPool>>,
+    Extension(users_service): Extension<Arc<dyn UsersService>>,
     Extension(game_manager): Extension<Arc<dyn GameManagerService>>,
+    Blaze(request): Blaze<MatchmakingRequest>,
 ) -> ServerResult<()> {
-    // game_manager.begin_matchmaking();
+    let user = users_service.get_self_user().await.map_err(|error| {
+        tracing::error!(?error, "failed to obtain self user");
+        BlazeError::from(GlobalError::System)
+    })?;
+
+    let channel = game_manager
+        .begin_matchmaking(user, request.rules)
+        .await
+        .map_err(|error| {
+            tracing::error!(?error, "failed to cancel matchmaking");
+            BlazeError::from(GlobalError::System)
+        })?;
+
+    tokio::spawn(handle_game_manager_session(
+        session,
+        socket_tunnel_pool,
+        channel.events,
+    ));
+
     Ok(())
 }
 pub async fn handle_cancel_matchmaking(
     Extension(game_manager): Extension<Arc<dyn GameManagerService>>,
 ) -> ServerResult<()> {
-    // game_manager.cancel_matchmaking();
+    game_manager.cancel_matchmaking().await.map_err(|error| {
+        tracing::error!(?error, "failed to cancel matchmaking");
+        BlazeError::from(GlobalError::System)
+    })?;
     Ok(())
 }
 

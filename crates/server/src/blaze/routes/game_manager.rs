@@ -12,8 +12,8 @@ use tokio::sync::mpsc;
 
 use crate::blaze::{
     models::game_manager::{
-        CreateGameRequest, CreateGameResponse, MatchmakingRequest, SetAttributesRequest,
-        SetSettingRequest, SetStateRequest,
+        AddAdminPlayerRequest, CreateGameRequest, CreateGameResponse, MatchmakingRequest,
+        RemovePlayerRequest, SetAttributesRequest, SetSettingRequest, SetStateRequest,
     },
     session::SessionLink,
 };
@@ -126,8 +126,16 @@ pub async fn handle_set_game_settings(
 
 pub async fn handle_remove_player(
     Extension(game_manager): Extension<Arc<dyn GameManagerService>>,
+    Blaze(request): Blaze<RemovePlayerRequest>,
 ) -> ServerResult<()> {
-    // game_manager.remove_player(game_id, player_id)
+    game_manager
+        .remove_player(request.game_id, request.player_id)
+        .await
+        .map_err(|error| {
+            tracing::error!(?error, "failed to cancel matchmaking");
+            BlazeError::from(GlobalError::System)
+        })?;
+
     Ok(())
 }
 
@@ -137,8 +145,16 @@ pub async fn handle_update_mesh_connection() {
 
 pub async fn handle_add_admin_player(
     Extension(game_manager): Extension<Arc<dyn GameManagerService>>,
+    Blaze(request): Blaze<AddAdminPlayerRequest>,
 ) -> ServerResult<()> {
-    // game_manager.add_admin_player(game_id, player_id)
+    game_manager
+        .add_admin_player(request.game_id, request.player_id)
+        .await
+        .map_err(|error| {
+            tracing::error!(?error, "failed to cancel matchmaking");
+            BlazeError::from(GlobalError::System)
+        })?;
+
     Ok(())
 }
 

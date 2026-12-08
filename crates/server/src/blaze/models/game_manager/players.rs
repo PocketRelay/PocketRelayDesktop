@@ -56,6 +56,14 @@ pub enum RemoveReason {
     HostEjected = 0xC,
 }
 
+#[derive(TdfDeserialize)]
+pub struct AddAdminPlayerRequest {
+    #[tdf(tag = "GID")]
+    pub game_id: GameId,
+    #[tdf(tag = "PID")]
+    pub player_id: UserId,
+}
+
 #[derive(TdfSerialize)]
 pub struct AdminListChange {
     #[tdf(tag = "ALST")]

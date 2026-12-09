@@ -5,12 +5,11 @@ use pocket_relay_desktop_blaze_networking::{
 };
 use pocket_relay_desktop_local_socket_tunnel::SocketTunnelPool;
 use pocket_relay_desktop_services::services::{
-    game_manager::{GameManagerEvent, GameManagerService},
-    users::UsersService,
+    game_manager::GameManagerService, users::UsersService,
 };
-use tokio::sync::mpsc;
 
 use crate::blaze::{
+    game_manager_session::handle_game_manager_session,
     models::game_manager::{
         AddAdminPlayerRequest, CreateGameRequest, CreateGameResponse, MatchmakingRequest,
         RemovePlayerRequest, SetAttributesRequest, SetSettingRequest, SetStateRequest,
@@ -55,30 +54,6 @@ pub async fn handle_create_game(
     ));
 
     Ok(Blaze(CreateGameResponse { game_id: 1 }))
-}
-
-async fn handle_game_manager_session(
-    session: SessionLink,
-    socket_tunnel_pool: Arc<SocketTunnelPool>,
-    mut rx: mpsc::UnboundedReceiver<GameManagerEvent>,
-) {
-    while let Some(msg) = rx.recv().await {
-        match msg {
-            GameManagerEvent::GameSetup(game_setup_event) => {}
-            GameManagerEvent::AddUserSub(add_user_sub_event) => todo!(),
-            GameManagerEvent::PlayerJoining(player_joining_event) => todo!(),
-            GameManagerEvent::PlayerStateChange => todo!(),
-            GameManagerEvent::PlayerJoinComplete => todo!(),
-            GameManagerEvent::AddAdminPlayer => todo!(),
-            GameManagerEvent::PlayerRemoved => todo!(),
-            GameManagerEvent::RemoveUserSub => todo!(),
-            GameManagerEvent::AdminListChanged => todo!(),
-            GameManagerEvent::GameReportingIdChange => todo!(),
-            GameManagerEvent::GameStateChange(game_state_change_event) => todo!(),
-            GameManagerEvent::GameSettingsChange(game_settings_change_event) => todo!(),
-            GameManagerEvent::GameAttributesChange(game_attributes_change_event) => todo!(),
-        }
-    }
 }
 
 pub async fn handle_set_attributes(

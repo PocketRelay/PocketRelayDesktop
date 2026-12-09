@@ -1,4 +1,5 @@
 pub mod components;
+pub mod game_manager_session;
 pub mod models;
 pub mod resources;
 pub mod routes;

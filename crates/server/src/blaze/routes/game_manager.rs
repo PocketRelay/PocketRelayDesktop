@@ -9,7 +9,7 @@ use pocket_relay_desktop_services::services::{
 };
 
 use crate::blaze::{
-    game_manager_session::handle_game_manager_session,
+    game_manager_session::GameManagerSession,
     models::game_manager::{
         AddAdminPlayerRequest, CreateGameRequest, CreateGameResponse, MatchmakingRequest,
         RemovePlayerRequest, SetAttributesRequest, SetSettingRequest, SetStateRequest,
@@ -47,11 +47,8 @@ pub async fn handle_create_game(
             BlazeError::from(GlobalError::System)
         })?;
 
-    tokio::spawn(handle_game_manager_session(
-        session,
-        socket_tunnel_pool,
-        game.events,
-    ));
+    let game_session = GameManagerSession::new(session, socket_tunnel_pool, game.events);
+    tokio::spawn(game_session.start());
 
     Ok(Blaze(CreateGameResponse { game_id: 1 }))
 }
@@ -153,11 +150,8 @@ pub async fn handle_start_matchmaking(
             BlazeError::from(GlobalError::System)
         })?;
 
-    tokio::spawn(handle_game_manager_session(
-        session,
-        socket_tunnel_pool,
-        channel.events,
-    ));
+    let game_session = GameManagerSession::new(session, socket_tunnel_pool, channel.events);
+    tokio::spawn(game_session.start());
 
     Ok(())
 }

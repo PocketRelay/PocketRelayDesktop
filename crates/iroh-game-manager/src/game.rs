@@ -33,6 +33,14 @@ pub struct IrohGame {
 }
 
 impl IrohGame {
+    pub fn ensure_is_host(&self) -> anyhow::Result<()> {
+        if !self.host {
+            anyhow::bail!("only the host can alter the game");
+        }
+
+        Ok(())
+    }
+
     pub fn check_joinable(&self) -> Result<(), GameIneligibleReason> {
         let full = self.players.len() == MAX_PLAYERS;
         if full {

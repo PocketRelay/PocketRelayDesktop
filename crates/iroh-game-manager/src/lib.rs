@@ -14,7 +14,7 @@ use pocket_relay_desktop_services::{
         GameSettingsChangeEvent, GameStateChangeEvent, MatchmakingChannel,
     },
 };
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{MappedMutexGuard, MutexGuard, mpsc, oneshot};
 
 use crate::{
     game::{IrohGame, IrohGamePlayer, IrohGameState},
@@ -114,6 +114,12 @@ impl IrohGameManager {
             }
         }
     }
+
+    async fn borrow_game(&self) -> anyhow::Result<MappedMutexGuard<'_, IrohGame>> {
+        let game = self.state.game.lock().await;
+        MutexGuard::try_map(game, |guard| guard.as_mut())
+            .map_err(|_guard| anyhow::anyhow!("not in a game"))
+    }
 }
 
 #[async_trait::async_trait]
@@ -211,15 +217,8 @@ impl GameManagerService for IrohGameManager {
         _game_id: GameId,
         settings: GameSettings,
     ) -> anyhow::Result<()> {
-        let game = &mut *self.state.game.lock().await;
-        let game = match game.as_mut() {
-            Some(value) => value,
-            None => anyhow::bail!("not in a game"),
-        };
-
-        if !game.host {
-            anyhow::bail!("only the host can alter the game");
-        }
+        let game = &mut *self.borrow_game().await?;
+        game.ensure_is_host()?;
 
         game.state.setting = settings;
         game.emit_game_event(GameManagerEvent::GameSettingsChange(
@@ -234,15 +233,8 @@ impl GameManagerService for IrohGameManager {
         _game_id: GameId,
         attributes: HashMap<String, String>,
     ) -> anyhow::Result<()> {
-        let game = &mut *self.state.game.lock().await;
-        let game = match game.as_mut() {
-            Some(value) => value,
-            None => anyhow::bail!("not in a game"),
-        };
-
-        if !game.host {
-            anyhow::bail!("only the host can alter the game");
-        }
+        let game = &mut *self.borrow_game().await?;
+        game.ensure_is_host()?;
 
         game.state.attributes = attributes.clone();
         game.emit_game_event(GameManagerEvent::GameAttributesChange(
@@ -253,15 +245,8 @@ impl GameManagerService for IrohGameManager {
     }
 
     async fn set_game_state(&self, _game_id: GameId, state: GameState) -> anyhow::Result<()> {
-        let game = &mut *self.state.game.lock().await;
-        let game = match game.as_mut() {
-            Some(value) => value,
-            None => anyhow::bail!("not in a game"),
-        };
-
-        if !game.host {
-            anyhow::bail!("only the host can alter the game");
-        }
+        let game = &mut *self.borrow_game().await?;
+        game.ensure_is_host()?;
 
         game.state.state = state;
         game.emit_game_event(GameManagerEvent::GameStateChange(GameStateChangeEvent {
@@ -272,11 +257,17 @@ impl GameManagerService for IrohGameManager {
     }
 
     async fn remove_player(&self, _game_id: GameId, _player_id: UserId) -> anyhow::Result<()> {
+        let game = &mut *self.borrow_game().await?;
+        game.ensure_is_host()?;
+
         // TODO: Update tracked game state and notify peers
         Ok(())
     }
 
     async fn add_admin_player(&self, _game_id: GameId, _player_id: UserId) -> anyhow::Result<()> {
+        let game = &mut *self.borrow_game().await?;
+        game.ensure_is_host()?;
+
         // TODO: Update tracked game state and notify peers
         Ok(())
     }

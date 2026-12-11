@@ -1,7 +1,7 @@
 use std::{collections::HashMap, sync::Arc};
 
 use pocket_relay_desktop_blaze_networking::{
-    Blaze, BlazeError, Extension, GlobalError, ServerResult,
+    Blaze, BlazeError, Extension, GlobalError, Packet, ServerResult,
 };
 use pocket_relay_desktop_local_socket_tunnel::SocketTunnelPool;
 use pocket_relay_desktop_services::services::{
@@ -9,10 +9,12 @@ use pocket_relay_desktop_services::services::{
 };
 
 use crate::blaze::{
+    components::game_manager,
     game_manager_session::GameManagerSession,
     models::game_manager::{
-        AddAdminPlayerRequest, CreateGameRequest, CreateGameResponse, MatchmakingRequest,
-        RemovePlayerRequest, SetAttributesRequest, SetSettingRequest, SetStateRequest,
+        AddAdminPlayerRequest, AsyncMatchmakingStatus, CreateGameRequest, CreateGameResponse,
+        MatchmakingRequest, RemovePlayerRequest, SetAttributesRequest, SetSettingRequest,
+        SetStateRequest,
     },
     session::SessionLink,
 };
@@ -142,6 +144,8 @@ pub async fn handle_start_matchmaking(
         BlazeError::from(GlobalError::System)
     })?;
 
+    let user_id = user.id;
+
     let channel = game_manager
         .begin_matchmaking(user, request.rules)
         .await
@@ -149,6 +153,13 @@ pub async fn handle_start_matchmaking(
             tracing::error!(?error, "failed to cancel matchmaking");
             BlazeError::from(GlobalError::System)
         })?;
+
+    // MUST be sent to players at least once when matchmaking otherwise it may fail
+    session.notify(Packet::notify(
+        game_manager::COMPONENT,
+        game_manager::MATCHMAKING_ASYNC_STATUS,
+        AsyncMatchmakingStatus { player_id: user_id },
+    ));
 
     let game_session = GameManagerSession::new(session, socket_tunnel_pool, channel.events);
     tokio::spawn(game_session.start());

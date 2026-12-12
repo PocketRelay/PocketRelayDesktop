@@ -152,7 +152,7 @@ impl GameProtocolActor {
                     .try_accept_actor(
                         self.connection.remote_id(),
                         self.actor_ref.clone(),
-                        message.name,
+                        message.user,
                     )
                     .await
                 {
@@ -169,7 +169,7 @@ impl GameProtocolActor {
                                     .into_iter()
                                     .map(|player| GameProtocolMessagePlayerSnapshot {
                                         addr: player.addr,
-                                        name: player.name,
+                                        user: player.user.clone(),
                                     })
                                     .collect(),
                                 seed: accepted.state.seed,

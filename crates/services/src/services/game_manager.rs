@@ -5,7 +5,7 @@ use tokio::sync::mpsc;
 
 use crate::models::{
     game_manager::{GameId, GameSettings, GameState},
-    users::{UserDto, UserId},
+    users::{MinimalUserDto, UserDto, UserId},
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -42,7 +42,27 @@ pub enum GameManagerEvent {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct GameSetupEvent {}
+pub enum GameSetupEventContext {
+    Created,
+    Matchmaking,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GameSetupEvent {
+    pub context: GameSetupEventContext,
+    pub state: GameState,
+    pub settings: GameSettings,
+    pub attributes: HashMap<String, String>,
+    pub reporting_id: u64,
+    pub seed: u32,
+    pub player_data: Vec<GameSetupEventPlayerData>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GameSetupEventPlayerData {
+    pub user: MinimalUserDto,
+    pub slot: usize,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AddUserSubEvent {}

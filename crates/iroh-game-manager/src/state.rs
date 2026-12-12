@@ -1,14 +1,14 @@
 use std::sync::Arc;
 
 use anyhow::Context;
-use iroh::{Endpoint, EndpointAddr, EndpointId};
+use iroh::{Endpoint, EndpointAddr, EndpointId, endpoint::presets::Minimal};
 use iroh_gossip::GossipSender;
 use pocket_relay_desktop_local_socket_tunnel::SocketTunnelPool;
 use pocket_relay_desktop_services::{
-    models::{game_rules::RuleSet, users::UserDto},
+    models::{game_rules::RuleSet, users::MinimalUserDto},
     services::game_manager::GameManagerEvent,
 };
-use tokio::sync::{Mutex, mpsc, oneshot};
+use tokio::sync::{MappedMutexGuard, Mutex, MutexGuard, mpsc, oneshot};
 use tokio_util::codec::{FramedRead, FramedWrite};
 
 use crate::{
@@ -171,10 +171,10 @@ impl IrohGameManagerState {
         *value = None;
     }
 
-    /// Sets the active [IrohGame] instance
-    pub async fn set_game(&self, game: IrohGame) {
-        let value = &mut *self.game.lock().await;
-        *value = Some(game);
+    /// Sets the active [IrohGame] instance returning the guarded value
+    pub async fn set_game(&self, game: IrohGame) -> MappedMutexGuard<'_, IrohGame> {
+        let value = self.game.lock().await;
+        MutexGuard::map(value, |guard| guard.insert(game))
     }
 
     /// Forwards a game manager message received over the network through the
@@ -201,7 +201,7 @@ impl IrohGameManagerState {
         &self,
         addr: EndpointId,
         actor: GameProtocolActorRef,
-        name: String,
+        user: MinimalUserDto,
     ) -> Result<IrohGameActorAccepted, GameIneligibleReason> {
         let game = &mut *self.game.lock().await;
         let game = match game.as_mut() {
@@ -215,7 +215,7 @@ impl IrohGameManagerState {
         game.players.push(IrohGamePlayer {
             addr,
             actor: Some(actor),
-            name,
+            user,
         });
 
         let state = game.state.clone();
@@ -224,7 +224,7 @@ impl IrohGameManagerState {
             .iter()
             .map(|player| IrohGamePlayerSnapshot {
                 addr: player.addr,
-                name: player.name.clone(),
+                user: player.user.clone(),
             })
             .collect();
 
@@ -238,7 +238,7 @@ impl IrohGameManagerState {
     /// Attempts to establish a joined slot in a game to construct a game instance
     pub async fn try_establish_game(
         self: &Arc<Self>,
-        user: UserDto,
+        user: MinimalUserDto,
         event_tx: mpsc::UnboundedSender<GameManagerEvent>,
         game_message: AnnounceGameMessage,
     ) -> anyhow::Result<IrohGame> {
@@ -255,9 +255,7 @@ impl IrohGameManagerState {
         let response = request_response(
             &mut read,
             &mut write,
-            GameProtocolMessage::Join(GameProtocolMessageJoin {
-                name: user.username,
-            }),
+            GameProtocolMessage::Join(GameProtocolMessageJoin { user: user.clone() }),
         )
         .await
         .context("failed to complete join")?;
@@ -275,7 +273,7 @@ impl IrohGameManagerState {
             .into_iter()
             .map(|player| IrohGamePlayer {
                 addr: player.addr,
-                name: player.name,
+                user: player.user,
                 actor: None,
             })
             .collect();

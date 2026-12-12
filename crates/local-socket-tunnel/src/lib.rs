@@ -25,7 +25,7 @@ struct LocalSocket {
     /// Channel to send messages through the socket
     tx: mpsc::UnboundedSender<Bytes>,
     /// Address the socket is bound to
-    address: SocketAddr,
+    address: SocketAddrV4,
 }
 
 #[derive(Debug)]
@@ -50,9 +50,14 @@ pub struct SocketMessage {
     pub socket_id: usize,
 }
 
-async fn start_socket(addr: SocketAddr) -> anyhow::Result<(UdpSocket, SocketAddr)> {
+async fn start_socket(addr: SocketAddr) -> anyhow::Result<(UdpSocket, SocketAddrV4)> {
     let socket = UdpSocket::bind(addr).await?;
-    let local_addr = socket.local_addr()?;
+    let local_addr = match socket.local_addr()? {
+        SocketAddr::V4(addr) => addr,
+        addr => anyhow::bail!(
+            "local bound address was exected to be an IPv4 address but instead {addr} was bound"
+        ),
+    };
     socket.connect(LOCAL_SEND_TARGET).await?;
     Ok((socket, local_addr))
 }
@@ -146,10 +151,10 @@ impl SocketTunnelPool {
     }
 
     /// Get the addresses of all the sockets in the pool
-    pub fn socket_addresses(&self) -> Vec<SocketAddr> {
+    pub fn socket_addresses(&self) -> Vec<SocketAddrV4> {
         self.sockets
             .iter()
             .map(|socket| socket.address)
-            .collect::<Vec<SocketAddr>>()
+            .collect::<Vec<SocketAddrV4>>()
     }
 }

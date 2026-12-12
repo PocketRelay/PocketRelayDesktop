@@ -395,14 +395,15 @@ pub type Port = u16;
 #[tdf(group)]
 pub struct IpPairAddress {
     #[tdf(tag = "EXIP")]
-    pub external: PairAddress,
+    pub external: BlazeSocketAddrV4,
     #[tdf(tag = "INIP")]
-    pub internal: PairAddress,
+    pub internal: BlazeSocketAddrV4,
 }
 
-#[derive(Debug, Clone, TdfDeserialize, TdfSerialize, TdfTyped, Serialize)]
+/// IPv4 + port address pair
+#[derive(Debug, Clone, Copy, TdfDeserialize, TdfSerialize, TdfTyped, Serialize)]
 #[tdf(group)]
-pub struct PairAddress {
+pub struct BlazeSocketAddrV4 {
     #[tdf(tag = "IP", into = u32)]
     #[serde(rename = "address")]
     pub addr: Ipv4Addr,
@@ -410,7 +411,7 @@ pub struct PairAddress {
     pub port: u16,
 }
 
-impl Default for PairAddress {
+impl Default for BlazeSocketAddrV4 {
     fn default() -> Self {
         Self {
             addr: Ipv4Addr::UNSPECIFIED,

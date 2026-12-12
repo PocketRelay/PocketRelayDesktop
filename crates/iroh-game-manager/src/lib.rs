@@ -7,11 +7,11 @@ use pocket_relay_desktop_local_socket_tunnel::SocketTunnelPoolOwner;
 use pocket_relay_desktop_services::{
     models::{
         game_manager::{GameId, GameSettings, GameState},
-        users::{UserDto, UserId},
+        users::{MinimalUserDto, UserDto, UserId},
     },
     services::game_manager::{
         GameAttributesChangeEvent, GameManagerEvent, GameManagerGame, GameManagerService,
-        GameSettingsChangeEvent, GameStateChangeEvent, MatchmakingChannel,
+        GameSettingsChangeEvent, GameSetupEventContext, GameStateChangeEvent, MatchmakingChannel,
     },
 };
 use tokio::sync::{MappedMutexGuard, MutexGuard, mpsc, oneshot};
@@ -136,7 +136,10 @@ impl GameManagerService for IrohGameManager {
         let host_player = IrohGamePlayer {
             addr: self.endpoint.id(),
             actor: None,
-            name: user.username,
+            user: MinimalUserDto {
+                id: user.id,
+                username: user.username,
+            },
         };
 
         let players = vec![host_player];
@@ -152,13 +155,19 @@ impl GameManagerService for IrohGameManager {
             state: IrohGameState::new(setting, attributes.clone(), seed),
         };
 
+        let state_snapshot = game.state.clone();
+
         // Add flow:
         // - Subscribe the existing player to the added player
         // - Notify all players except the joiner of the joining player
         // - Send the game setup message
 
-        let state_snapshot = game.state.clone();
-        self.state.set_game(game).await;
+        {
+            let game = &*self.state.set_game(game).await;
+            game.emit_game_event_to_self(GameManagerEvent::GameSetup(
+                game.create_setup_event(GameSetupEventContext::Created),
+            ))?;
+        }
 
         if public {
             self.state
@@ -190,7 +199,17 @@ impl GameManagerService for IrohGameManager {
                 Err(_) => return,
             };
 
-            let game = match state.try_establish_game(user, event_tx, message).await {
+            let game = match state
+                .try_establish_game(
+                    MinimalUserDto {
+                        id: user.id,
+                        username: user.username,
+                    },
+                    event_tx,
+                    message,
+                )
+                .await
+            {
                 Ok(value) => value,
                 Err(error) => {
                     tracing::error!(?error, "failed to establish game from matchmaking");
@@ -199,7 +218,21 @@ impl GameManagerService for IrohGameManager {
                 }
             };
 
-            state.set_game(game).await;
+            // TODO Flow:
+            // - Send add user subs to subscribe all existing players to the new player
+            // - Notify all other players of join
+            // - Send game setup message (Done)
+
+            {
+                let game = &*state.set_game(game).await;
+                if let Err(error) = game.emit_game_event(GameManagerEvent::GameSetup(
+                    game.create_setup_event(GameSetupEventContext::Matchmaking),
+                )) {
+                    tracing::error!(?error, "failed to send setup event");
+                    // TODO: Return self to queue
+                    return;
+                }
+            }
 
             // TODO: Publish game matchmaking complete and send setup events
         });

@@ -3,8 +3,13 @@ use std::collections::HashMap;
 use anyhow::Context;
 use iroh::{EndpointAddr, EndpointId};
 use pocket_relay_desktop_services::{
-    models::game_manager::{GameSettings, GameState},
-    services::game_manager::GameManagerEvent,
+    models::{
+        game_manager::{GameSettings, GameState},
+        users::MinimalUserDto,
+    },
+    services::game_manager::{
+        GameManagerEvent, GameSetupEvent, GameSetupEventContext, GameSetupEventPlayerData,
+    },
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -56,11 +61,23 @@ impl IrohGame {
         Ok(())
     }
 
+    /// Emits an event to self and all other players
     pub fn emit_game_event(&self, event: GameManagerEvent) -> anyhow::Result<()> {
-        self.event_tx
-            .send(event.clone())
-            .context("event channel is closed")?;
+        self.emit_game_event_to_self(event.clone())?;
+        self.emit_game_event_to_others(event)?;
+        Ok(())
+    }
 
+    /// Emits a game event to the self player
+    pub fn emit_game_event_to_self(&self, event: GameManagerEvent) -> anyhow::Result<()> {
+        self.event_tx
+            .send(event)
+            .context("event channel is closed")?;
+        Ok(())
+    }
+
+    /// Emits events to all other players in the game
+    pub fn emit_game_event_to_others(&self, event: GameManagerEvent) -> anyhow::Result<()> {
         for player in self.players.iter().skip(1) {
             if let Some(actor) = player.actor.as_ref() {
                 // Handle a client has lost connection
@@ -71,6 +88,29 @@ impl IrohGame {
         }
 
         Ok(())
+    }
+
+    pub fn create_setup_event(&self, context: GameSetupEventContext) -> GameSetupEvent {
+        GameSetupEvent {
+            context,
+            state: self.state.state,
+            settings: self.state.setting,
+            attributes: self.state.attributes.clone(),
+            reporting_id: 1, // TODO: Proper reporting ID
+            seed: self.state.seed,
+            player_data: self
+                .players
+                .iter()
+                .enumerate()
+                .map(|(index, player)| {
+                    GameSetupEventPlayerData {
+                        // TODO: Proper slot tracking
+                        slot: index,
+                        user: player.user.clone(),
+                    }
+                })
+                .collect(),
+        }
     }
 }
 
@@ -110,16 +150,16 @@ pub struct IrohGamePlayer {
     pub addr: EndpointId,
     /// Reference to the actor
     pub actor: Option<GameProtocolActorRef>,
-    /// Name of the player
-    pub name: String,
+    /// The user for the player
+    pub user: MinimalUserDto,
 }
 
 #[derive(Debug, Clone)]
 pub struct IrohGamePlayerSnapshot {
     /// Address of the player
     pub addr: EndpointId,
-    /// Name of the player
-    pub name: String,
+    /// The user for the player
+    pub user: MinimalUserDto,
 }
 
 #[derive(Debug, Error, Serialize, Deserialize)]

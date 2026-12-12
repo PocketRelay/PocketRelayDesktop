@@ -42,14 +42,14 @@ pub async fn handle_create_game(
     let attributes: HashMap<String, String> = request.attributes.into_iter().collect();
 
     let game = game_manager
-        .create_game(user, attributes, request.setting)
+        .create_game(user.clone(), attributes, request.setting)
         .await
         .map_err(|error| {
             tracing::error!(?error, "failed to create game");
             BlazeError::from(GlobalError::System)
         })?;
 
-    let game_session = GameManagerSession::new(session, socket_tunnel_pool, game.events);
+    let game_session = GameManagerSession::new(session, user, socket_tunnel_pool, game.events);
     tokio::spawn(game_session.start());
 
     Ok(Blaze(CreateGameResponse { game_id: 1 }))
@@ -147,7 +147,7 @@ pub async fn handle_start_matchmaking(
     let user_id = user.id;
 
     let channel = game_manager
-        .begin_matchmaking(user, request.rules)
+        .begin_matchmaking(user.clone(), request.rules)
         .await
         .map_err(|error| {
             tracing::error!(?error, "failed to cancel matchmaking");
@@ -161,7 +161,7 @@ pub async fn handle_start_matchmaking(
         AsyncMatchmakingStatus { player_id: user_id },
     ));
 
-    let game_session = GameManagerSession::new(session, socket_tunnel_pool, channel.events);
+    let game_session = GameManagerSession::new(session, user, socket_tunnel_pool, channel.events);
     tokio::spawn(game_session.start());
 
     Ok(())

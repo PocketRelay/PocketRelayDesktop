@@ -3,7 +3,10 @@ use std::collections::HashMap;
 use bytes::{Buf, BufMut, Bytes};
 use iroh::EndpointId;
 use pocket_relay_desktop_services::{
-    models::game_manager::{GameSettings, GameState},
+    models::{
+        game_manager::{GameSettings, GameState},
+        users::MinimalUserDto,
+    },
     services::game_manager::GameManagerEvent,
 };
 use serde::{Deserialize, Serialize};
@@ -31,7 +34,7 @@ pub enum GameProtocolMessage {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct GameProtocolMessageJoin {
-    pub name: String,
+    pub user: MinimalUserDto,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -58,7 +61,7 @@ pub struct GameProtocolMessageJoined {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct GameProtocolMessagePlayerSnapshot {
     pub addr: EndpointId,
-    pub name: String,
+    pub user: MinimalUserDto,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

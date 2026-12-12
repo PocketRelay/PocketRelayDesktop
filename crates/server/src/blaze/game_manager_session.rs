@@ -79,7 +79,7 @@ impl GameManagerSession {
                     let player_data: Vec<GamePlayerData> = event
                         .player_data
                         .into_iter()
-                        .zip(sockets.into_iter())
+                        .zip(sockets)
                         .enumerate()
                         .map(|(slot, (player, socket_addr))| {
                             let address = BlazeSocketAddrV4 {
@@ -118,18 +118,11 @@ impl GameManagerSession {
                         },
                     ));
                 }
-                GameManagerEvent::AddUserSub(add_user_sub_event) => todo!(),
-                GameManagerEvent::PlayerJoining(player_joining_event) => todo!(),
-                GameManagerEvent::PlayerStateChange => todo!(),
-                GameManagerEvent::PlayerJoinComplete => todo!(),
-                GameManagerEvent::AddAdminPlayer => todo!(),
-                GameManagerEvent::PlayerRemoved => todo!(),
-                GameManagerEvent::RemoveUserSub => todo!(),
-                GameManagerEvent::AdminListChanged => todo!(),
-                GameManagerEvent::GameReportingIdChange => todo!(),
-                GameManagerEvent::GameStateChange(game_state_change_event) => todo!(),
-                GameManagerEvent::GameSettingsChange(game_settings_change_event) => todo!(),
-                GameManagerEvent::GameAttributesChange(game_attributes_change_event) => todo!(),
+
+                GameManagerEvent::GameStateChange(game_state_change_event) => {}
+                GameManagerEvent::GameSettingsChange(game_settings_change_event) => {}
+                GameManagerEvent::GameAttributesChange(game_attributes_change_event) => {}
+                _ => {}
             }
         }
     }

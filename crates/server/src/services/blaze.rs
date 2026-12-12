@@ -21,7 +21,7 @@ pub struct BlazeServer {
 
 pub struct BlazeServerDependencies {
     pub users_service: Arc<dyn UsersService>,
-    pub game_manager_service: Box<dyn GameManagerService>,
+    pub game_manager_service: Arc<dyn GameManagerService>,
     pub socket_tunnel_pool: Arc<SocketTunnelPool>,
 }
 

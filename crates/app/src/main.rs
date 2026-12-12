@@ -96,7 +96,7 @@ fn main() -> anyhow::Result<()> {
             }
         };
 
-        let game_manager_service: Box<dyn GameManagerService> = Box::new(iroh_game_manager);
+        let game_manager_service: Arc<dyn GameManagerService> = Arc::new(iroh_game_manager);
 
         let blaze_dependencies = BlazeServerDependencies { users_service, game_manager_service, socket_tunnel_pool };
         let services = Tokio::block_on(cx, Services::start(blaze_dependencies));

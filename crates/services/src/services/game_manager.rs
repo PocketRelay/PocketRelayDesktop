@@ -68,7 +68,10 @@ pub struct GameSetupEventPlayerData {
 pub struct AddUserSubEvent {}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PlayerJoiningEvent {}
+pub struct PlayerJoiningEvent {
+    pub user: MinimalUserDto,
+    pub slot: usize,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GameStateChangeEvent {

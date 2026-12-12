@@ -6,7 +6,7 @@ use iroh_gossip::GossipSender;
 use pocket_relay_desktop_local_socket_tunnel::SocketTunnelPool;
 use pocket_relay_desktop_services::{
     models::{game_rules::RuleSet, users::MinimalUserDto},
-    services::game_manager::GameManagerEvent,
+    services::game_manager::{GameManagerEvent, GameSetupEventContext, PlayerJoiningEvent},
 };
 use tokio::sync::{MappedMutexGuard, Mutex, MutexGuard, mpsc, oneshot};
 use tokio_util::codec::{FramedRead, FramedWrite};
@@ -303,5 +303,49 @@ impl IrohGameManagerState {
         };
 
         Ok(game)
+    }
+
+    /// Attempts to complete a matchmaking connection
+    pub async fn try_complete_matchmaking_connect(
+        self: &Arc<Self>,
+        user: MinimalUserDto,
+        event_tx: mpsc::UnboundedSender<GameManagerEvent>,
+        rx: oneshot::Receiver<AnnounceGameMessage>,
+    ) -> anyhow::Result<()> {
+        let message = match rx.await {
+            Ok(value) => value,
+
+            // Matchmaking was cancelled since the sender was dropped
+            Err(_) => return Ok(()),
+        };
+
+        let game = self
+            .try_establish_game(user.clone(), event_tx, message)
+            .await
+            .context("failed to establish game from matchmaking")?;
+
+        // TODO Flow:
+        // - Send add user subs to subscribe all existing players to the new player
+        // - Notify all other players of join (Done)
+        // - Send game setup message (Done)
+
+        {
+            let game = &*self.set_game(game).await;
+            let slot = game.players.len();
+
+            game.emit_game_event_to_others(GameManagerEvent::PlayerJoining(PlayerJoiningEvent {
+                user,
+                slot,
+            }))
+            .context("failed to notify player joining")?;
+
+            game.emit_game_event(GameManagerEvent::GameSetup(
+                game.create_setup_event(GameSetupEventContext::Matchmaking),
+            ))
+            .context("failed to send game setup")?;
+        }
+
+        // TODO: Publish game matchmaking complete and send setup events
+        Ok(())
     }
 }

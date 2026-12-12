@@ -1,5 +1,6 @@
 use std::{collections::HashMap, sync::Arc};
 
+use anyhow::Context;
 use futures::StreamExt;
 use iroh::{Endpoint, endpoint::presets, protocol::Router};
 use iroh_gossip::{Gossip, GossipReceiver, Message};
@@ -12,6 +13,7 @@ use pocket_relay_desktop_services::{
     services::game_manager::{
         GameAttributesChangeEvent, GameManagerEvent, GameManagerGame, GameManagerService,
         GameSettingsChangeEvent, GameSetupEventContext, GameStateChangeEvent, MatchmakingChannel,
+        PlayerJoiningEvent,
     },
 };
 use tokio::sync::{MappedMutexGuard, MutexGuard, mpsc, oneshot};
@@ -189,52 +191,19 @@ impl GameManagerService for IrohGameManager {
         let (tx, rx) = oneshot::channel::<AnnounceGameMessage>();
         self.state.begin_matchmaking(rules, tx).await?;
 
+        let user = MinimalUserDto {
+            id: user.id,
+            username: user.username,
+        };
+
         let state = self.state.clone();
-
         tokio::spawn(async move {
-            let message = match rx.await {
-                Ok(value) => value,
-
-                // Matchmaking was cancelled since the sender was dropped
-                Err(_) => return,
-            };
-
-            let game = match state
-                .try_establish_game(
-                    MinimalUserDto {
-                        id: user.id,
-                        username: user.username,
-                    },
-                    event_tx,
-                    message,
-                )
+            if let Err(error) = state
+                .try_complete_matchmaking_connect(user, event_tx, rx)
                 .await
             {
-                Ok(value) => value,
-                Err(error) => {
-                    tracing::error!(?error, "failed to establish game from matchmaking");
-                    // TODO: Return self to queue
-                    return;
-                }
-            };
-
-            // TODO Flow:
-            // - Send add user subs to subscribe all existing players to the new player
-            // - Notify all other players of join
-            // - Send game setup message (Done)
-
-            {
-                let game = &*state.set_game(game).await;
-                if let Err(error) = game.emit_game_event(GameManagerEvent::GameSetup(
-                    game.create_setup_event(GameSetupEventContext::Matchmaking),
-                )) {
-                    tracing::error!(?error, "failed to send setup event");
-                    // TODO: Return self to queue
-                    return;
-                }
+                tracing::error!(?error, "failed to complete matchmaking");
             }
-
-            // TODO: Publish game matchmaking complete and send setup events
         });
 
         Ok(MatchmakingChannel { events: event_rx })

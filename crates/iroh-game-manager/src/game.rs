@@ -105,7 +105,7 @@ impl IrohGame {
                 .map(|(index, player)| {
                     GameSetupEventPlayerData {
                         // TODO: Proper slot tracking
-                        slot: index,
+                        slot: index + 1,
                         user: player.user.clone(),
                     }
                 })

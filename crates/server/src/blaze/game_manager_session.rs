@@ -81,8 +81,7 @@ impl GameManagerSession {
                         .player_data
                         .into_iter()
                         .zip(sockets)
-                        .enumerate()
-                        .map(|(slot, (player, socket_addr))| {
+                        .map(|(player, socket_addr)| {
                             let address = BlazeSocketAddrV4 {
                                 addr: *socket_addr.ip(),
                                 port: socket_addr.port(),
@@ -91,7 +90,7 @@ impl GameManagerSession {
                             GamePlayerData {
                                 game_id: 1,
                                 // TODO: Proper slot tracking
-                                slot,
+                                slot: player.slot,
                                 user: player.user,
                                 // TODO: Proper state tracking
                                 state: PlayerState::ActiveConnected,

@@ -42,3 +42,15 @@ Socket pool
 Socket pool
 
 - First address in the socket pool is the host
+
+## Player Subscriptions
+
+When a player "subscribes" to another player, they:
+
+- Get an initial user added notify packet containing the players details
+- Get an initial updated packet containing the flags and player ID
+
+As long as the player is subscribed, now whenever x change (game change, hardware flags change, networking details) happens all the players
+who are subscribed will get a user session extended data update packet sent to them
+
+In our case hardware flags and networking details don't change. However, the game does change, this change is applied basically straight after the player is subscribed when joining the game

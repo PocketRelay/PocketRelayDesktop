@@ -6,7 +6,7 @@ use iroh::{
     endpoint::{RecvStream, SendStream},
     protocol::ProtocolHandler,
 };
-use tokio::{select, sync::mpsc, task::AbortHandle};
+use tokio::task::AbortHandle;
 use tokio_util::codec::{FramedRead, FramedWrite};
 
 use crate::{
@@ -46,7 +46,7 @@ impl ProtocolHandler for GameProtocolHandler {
         let write = FramedWrite::new(write, GameProtocolCodec);
         let msg_tx = create_game_protocol_actor_writer(write);
 
-        let actor = GameProtocolActor::new(connection, read, msg_tx, self.state.clone());
+        let actor = GameProtocolActor::new(connection, read, msg_tx, self.state.clone(), None);
         actor.start();
         Ok(())
     }
@@ -57,14 +57,7 @@ pub struct GameProtocolActor {
     connection: iroh::endpoint::Connection,
 
     /// Sender for sending messages
-    msg_tx: GameProtocolActorWriteRef,
-
-    /// Reference to self for sending messages
-    pub actor_ref: GameProtocolActorRef,
-
-    /// Channel for receiving messages sent to the actor ref from the game
-    /// manager
-    msg_rx: mpsc::UnboundedReceiver<GameProtocolMessage>,
+    pub msg_tx: GameProtocolActorWriteRef,
 
     /// Readable stream for incoming messages
     read: FramedRead<RecvStream, GameProtocolCodec>,
@@ -75,29 +68,20 @@ pub struct GameProtocolActor {
     player_index: Option<usize>,
 }
 
-#[derive(Clone, Debug)]
-pub struct GameProtocolActorRef {
-    pub tx: mpsc::UnboundedSender<GameProtocolMessage>,
-}
-
 impl GameProtocolActor {
     pub fn new(
         connection: iroh::endpoint::Connection,
         read: FramedRead<RecvStream, GameProtocolCodec>,
         msg_tx: GameProtocolActorWriteRef,
         state: Arc<IrohGameManagerState>,
+        player_index: Option<usize>,
     ) -> Self {
-        let (tx, rx) = mpsc::unbounded_channel();
-        let actor_ref: GameProtocolActorRef = GameProtocolActorRef { tx };
-
         Self {
             connection,
             read,
             msg_tx,
-            msg_rx: rx,
-            actor_ref,
             state,
-            player_index: None,
+            player_index,
         }
     }
 
@@ -107,56 +91,31 @@ impl GameProtocolActor {
 
     async fn run(mut self) {
         loop {
-            select! {
-                // Messages from the game manager
-                msg = self.msg_rx.recv() => {
-                    let msg= match msg {
-                        Some(value)=> value,
-                        None => return,
-                    };
-
-                    if let Err(error)= self.handle_message(msg, true).await {
-                        tracing::error!(?error, "failed to handle message");
-                        break;
-                    }
+            let msg = match self.read.next().await {
+                Some(Ok(value)) => value,
+                Some(Err(error)) => {
+                    tracing::error!(?error, "error reading from actor");
+                    return;
                 }
+                None => return,
+            };
 
-                // Messages from the network
-                msg = self.read.next() => {
-                    let msg = match msg {
-                        Some(Ok(value)) => value,
-                        Some(Err(error)) => {
-                            tracing::error!(?error, "error reading from actor");
-                            return;
-                        }
-                        None => return,
-                    };
-
-                    if let Err(error)= self.handle_message(msg, false).await {
-                        tracing::error!(?error, "failed to handle message");
-                        break;
-                    }
-                }
+            if let Err(error) = self.handle_message(msg) {
+                tracing::error!(?error, "failed to handle message");
+                break;
             }
         }
     }
 
-    async fn handle_message(
-        &mut self,
-        message: GameProtocolMessage,
-        _game_manager: bool,
-    ) -> anyhow::Result<()> {
+    fn handle_message(&mut self, message: GameProtocolMessage) -> anyhow::Result<()> {
         match message {
             GameProtocolMessage::Join(message) => {
-                match self
-                    .state
-                    .try_accept_actor(
-                        self.connection.remote_id(),
-                        self.actor_ref.clone(),
-                        message.user,
-                    )
-                    .await
-                {
+                // Attempt to accept the player trying to join
+                match self.state.try_accept_actor(
+                    self.connection.remote_id(),
+                    self.msg_tx.clone(),
+                    message.user,
+                ) {
                     Ok(IrohGameActorAcceptOutcome::Accepted(accepted)) => {
                         self.player_index = Some(accepted.index);
                         self.msg_tx
@@ -199,24 +158,25 @@ impl GameProtocolActor {
             }
 
             GameProtocolMessage::Data(message) => {
-                // Message received
                 let player_index = match self.player_index {
                     Some(value) => value,
                     None => {
                         tracing::warn!(
-                            "got a game protocol send message from a player who hasn't joined"
+                            "attempted to forward data for a player that isn't connected to a game slot"
                         );
                         return Ok(());
                     }
                 };
 
+                // Forward the message out the pool through the respective socket
                 if let Err(error) = self.state.pool.send(player_index, message.message) {
                     tracing::error!(?error, "failed to send message through pool")
                 }
             }
 
             GameProtocolMessage::GameManagerEvent(event) => {
-                if let Err(error) = self.state.forward_game_manager_event(event).await {
+                // Forward the game message to ourselves through the current game
+                if let Err(error) = self.state.forward_game_manager_event(event) {
                     tracing::error!(?error, "failed to forward game manager event");
                 }
             }

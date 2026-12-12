@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use anyhow::Context;
+use bytes::Bytes;
 use iroh::{EndpointAddr, EndpointId};
 use pocket_relay_desktop_services::{
     models::{
@@ -15,7 +16,10 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::sync::mpsc;
 
-use crate::{game_protocol::GameProtocolActorRef, game_protocol_codec::GameProtocolMessage};
+use crate::{
+    game_protocol_actor::GameProtocolActorWriteRef,
+    game_protocol_codec::{GameProtocolMessage, GameProtocolMessageData},
+};
 
 pub const MAX_PLAYERS: usize = 4;
 
@@ -46,6 +50,30 @@ impl IrohGame {
             IrohGame::Host(game) => game.emit_game_event_to_self(event),
             IrohGame::Player(game) => game.emit_event_to_self(event),
         }
+    }
+
+    /// Forwards a game data message to the correct destination
+    pub fn forward_game_data_message(&self, slot: usize, message: Bytes) -> anyhow::Result<()> {
+        match self {
+            IrohGame::Host(game) => {
+                game.emit_game_protocol_message(
+                    slot,
+                    GameProtocolMessage::Data(GameProtocolMessageData { message }),
+                )?;
+            }
+            IrohGame::Player(game) => {
+                // Game players can ONLY message the host player
+                if slot != 0 {
+                    anyhow::bail!("non host player attempted to message another player");
+                }
+
+                game.emit_game_protocol_message_to_host(GameProtocolMessage::Data(
+                    GameProtocolMessageData { message },
+                ))?;
+            }
+        }
+
+        Ok(())
     }
 }
 
@@ -96,13 +124,22 @@ impl HostIrohGame {
     pub fn emit_game_event_to_others(&self, event: GameManagerEvent) -> anyhow::Result<()> {
         for player in self.players.iter().skip(1) {
             if let Some(actor) = player.actor.as_ref() {
-                // Handle a client has lost connection
-                _ = actor
-                    .tx
-                    .send(GameProtocolMessage::GameManagerEvent(event.clone()));
+                // TODO: Handle a client has lost connection
+                _ = actor.send(GameProtocolMessage::GameManagerEvent(event.clone()));
             }
         }
 
+        Ok(())
+    }
+
+    pub fn emit_game_protocol_message(
+        &self,
+        slot: usize,
+        message: GameProtocolMessage,
+    ) -> anyhow::Result<()> {
+        let player = self.players.get(slot).context("unknown player slot")?;
+        let actor = player.actor.as_ref().context("player actor not connect")?;
+        actor.send(message).context("player actor not connected")?;
         Ok(())
     }
 
@@ -138,7 +175,10 @@ pub struct PlayerIrohGame {
     /// Address to reach the host
     pub host_addr: EndpointAddr,
     /// Actor reference to send messages to the host player
-    pub host_actor: GameProtocolActorRef,
+    pub host_actor: GameProtocolActorWriteRef,
+
+    /// Our current slot within the game
+    pub current_slot: usize,
 
     /// Snapshots of all the players
     pub players: Vec<IrohGamePlayerSnapshot>,
@@ -150,6 +190,16 @@ impl PlayerIrohGame {
         self.event_tx
             .send(event)
             .context("event channel is closed")?;
+        Ok(())
+    }
+
+    pub fn emit_game_protocol_message_to_host(
+        &self,
+        message: GameProtocolMessage,
+    ) -> anyhow::Result<()> {
+        self.host_actor
+            .send(message)
+            .context("host channel is closed")?;
         Ok(())
     }
 }
@@ -195,7 +245,7 @@ pub struct IrohGamePlayer {
     /// Address of the player
     pub addr: EndpointId,
     /// Reference to the actor
-    pub actor: Option<GameProtocolActorRef>,
+    pub actor: Option<GameProtocolActorWriteRef>,
     /// The user for the player
     pub user: MinimalUserDto,
 }
@@ -204,10 +254,8 @@ impl IrohGamePlayer {
     /// Emits an event to the player
     pub fn emit_game_event(&self, event: GameManagerEvent) -> anyhow::Result<()> {
         if let Some(actor) = self.actor.as_ref() {
-            // Handle a client has lost connection
-            _ = actor
-                .tx
-                .send(GameProtocolMessage::GameManagerEvent(event.clone()));
+            // TODO: Handle a client has lost connection
+            _ = actor.send(GameProtocolMessage::GameManagerEvent(event.clone()));
         }
         Ok(())
     }

@@ -6205,6 +6205,7 @@ dependencies = [
  "futures",
  "iroh",
  "iroh-gossip",
+ "parking_lot 0.13.0",
  "pocket-relay-desktop-local-socket-tunnel",
  "pocket-relay-desktop-services",
  "postcard",

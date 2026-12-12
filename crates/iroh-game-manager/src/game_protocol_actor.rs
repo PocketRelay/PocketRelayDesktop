@@ -7,7 +7,7 @@ use tokio_util::codec::FramedWrite;
 use crate::game_protocol_codec::{GameProtocolCodec, GameProtocolMessage};
 
 /// Handle to write messages to a game protocol actor
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct GameProtocolActorWriteRef {
     tx: mpsc::UnboundedSender<GameProtocolMessage>,
 }

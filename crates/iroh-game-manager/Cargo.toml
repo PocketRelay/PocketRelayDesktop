@@ -31,3 +31,4 @@ iroh-gossip = "0.103.0"
 
 bytes.workspace = true
 postcard = "1.2.0"
+parking_lot.workspace = true

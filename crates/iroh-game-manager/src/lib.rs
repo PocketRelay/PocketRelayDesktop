@@ -3,10 +3,12 @@ use crate::{
     game_protocol::GameProtocolHandler,
     gossip::{AnnounceGameMessage, GossipMessage, TOPIC_ID},
     state::IrohGameManagerState,
+    tunnel_forwarder::forward_tunnel_messages,
 };
 use futures::StreamExt;
 use iroh::{Endpoint, endpoint::presets, protocol::Router};
 use iroh_gossip::{Gossip, GossipReceiver, Message};
+use parking_lot::{MappedRwLockWriteGuard, RwLockWriteGuard};
 use pocket_relay_desktop_local_socket_tunnel::SocketTunnelPoolOwner;
 use pocket_relay_desktop_services::{
     models::{
@@ -19,7 +21,7 @@ use pocket_relay_desktop_services::{
     },
 };
 use std::{collections::HashMap, sync::Arc};
-use tokio::sync::{MappedMutexGuard, MutexGuard, mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot};
 
 pub mod game;
 pub mod game_protocol;
@@ -27,6 +29,7 @@ pub mod game_protocol_actor;
 pub mod game_protocol_codec;
 pub mod gossip;
 pub mod state;
+pub mod tunnel_forwarder;
 
 pub struct IrohGameManager {
     #[allow(unused)]
@@ -51,6 +54,9 @@ impl IrohGameManager {
             gossip_tx,
             pool.pool.clone(),
         ));
+
+        // Forward the messages that come through the pool
+        tokio::spawn(forward_tunnel_messages(state.clone(), pool));
 
         // Router for routing protocol connections
         let router = Router::builder(endpoint)
@@ -107,9 +113,9 @@ impl IrohGameManager {
         }
     }
 
-    async fn borrow_game(&self) -> anyhow::Result<MappedMutexGuard<'_, IrohGame>> {
-        let game = self.state.game.lock().await;
-        MutexGuard::try_map(game, |guard| guard.as_mut())
+    fn borrow_game(&self) -> anyhow::Result<MappedRwLockWriteGuard<'_, IrohGame>> {
+        let game = self.state.game.write();
+        RwLockWriteGuard::try_map(game, |guard| guard.as_mut())
             .map_err(|_guard| anyhow::anyhow!("not in a game"))
     }
 }
@@ -165,7 +171,7 @@ impl GameManagerService for IrohGameManager {
     }
 
     async fn cancel_matchmaking(&self) -> anyhow::Result<()> {
-        self.state.cancel_matchmaking().await;
+        self.state.cancel_matchmaking();
         Ok(())
     }
 
@@ -174,7 +180,7 @@ impl GameManagerService for IrohGameManager {
         _game_id: GameId,
         settings: GameSettings,
     ) -> anyhow::Result<()> {
-        let game = &mut *self.borrow_game().await?;
+        let game = &mut *self.borrow_game()?;
         let game = game.ensure_host_mut()?;
 
         game.state.setting = settings;
@@ -190,7 +196,7 @@ impl GameManagerService for IrohGameManager {
         _game_id: GameId,
         attributes: HashMap<String, String>,
     ) -> anyhow::Result<()> {
-        let game = &mut *self.borrow_game().await?;
+        let game = &mut *self.borrow_game()?;
         let game = game.ensure_host_mut()?;
 
         game.state.attributes = attributes.clone();
@@ -202,7 +208,7 @@ impl GameManagerService for IrohGameManager {
     }
 
     async fn set_game_state(&self, _game_id: GameId, state: GameState) -> anyhow::Result<()> {
-        let game = &mut *self.borrow_game().await?;
+        let game = &mut *self.borrow_game()?;
         let game = game.ensure_host_mut()?;
 
         game.state.state = state;
@@ -214,7 +220,7 @@ impl GameManagerService for IrohGameManager {
     }
 
     async fn remove_player(&self, _game_id: GameId, _player_id: UserId) -> anyhow::Result<()> {
-        let game = &mut *self.borrow_game().await?;
+        let game = &mut *self.borrow_game()?;
         let _game = game.ensure_host_mut()?;
 
         // TODO: Update tracked game state and notify peers
@@ -222,7 +228,7 @@ impl GameManagerService for IrohGameManager {
     }
 
     async fn add_admin_player(&self, _game_id: GameId, _player_id: UserId) -> anyhow::Result<()> {
-        let game = &mut *self.borrow_game().await?;
+        let game = &mut *self.borrow_game()?;
         let _game = game.ensure_host_mut()?;
 
         // TODO: Update tracked game state and notify peers

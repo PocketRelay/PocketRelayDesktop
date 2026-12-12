@@ -3,6 +3,7 @@ use std::{collections::HashMap, sync::Arc};
 use anyhow::Context;
 use iroh::{Endpoint, EndpointAddr, EndpointId};
 use iroh_gossip::GossipSender;
+use parking_lot::{MappedRwLockWriteGuard, Mutex, RwLock, RwLockWriteGuard};
 use pocket_relay_desktop_local_socket_tunnel::SocketTunnelPool;
 use pocket_relay_desktop_services::{
     models::{game_manager::GameSettings, game_rules::RuleSet, users::MinimalUserDto},
@@ -11,7 +12,7 @@ use pocket_relay_desktop_services::{
         UserSubscriptionData, UserSubscriptionUpdateEvent,
     },
 };
-use tokio::sync::{MappedMutexGuard, Mutex, MutexGuard, mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot};
 use tokio_util::codec::{FramedRead, FramedWrite};
 
 use crate::{
@@ -20,8 +21,8 @@ use crate::{
         IrohGameActorAccepted, IrohGamePlayer, IrohGamePlayerSnapshot, IrohGameState,
         PlayerIrohGame,
     },
-    game_protocol::{self, GameProtocolActor, GameProtocolActorRef, request_response},
-    game_protocol_actor::create_game_protocol_actor_writer,
+    game_protocol::{self, GameProtocolActor, request_response},
+    game_protocol_actor::{GameProtocolActorWriteRef, create_game_protocol_actor_writer},
     game_protocol_codec::{GameProtocolCodec, GameProtocolMessage, GameProtocolMessageJoin},
     gossip::{AnnounceGameMessage, AnnounceMatchmakingMessage, GossipMessage},
 };
@@ -29,8 +30,9 @@ use crate::{
 #[derive(Debug)]
 pub struct IrohGameManagerState {
     endpoint: Endpoint,
-    pub game: Mutex<Option<IrohGame>>,
-    gossip_tx: Mutex<GossipSender>,
+    pub game: RwLock<Option<IrohGame>>,
+    /// Must be an async mutex as its held across the broadcast await
+    gossip_tx: tokio::sync::Mutex<GossipSender>,
     matchmaking: Mutex<Option<MatchmakingState>>,
     pub pool: Arc<SocketTunnelPool>,
 }
@@ -39,8 +41,8 @@ impl IrohGameManagerState {
     pub fn new(endpoint: Endpoint, gossip_tx: GossipSender, pool: Arc<SocketTunnelPool>) -> Self {
         Self {
             endpoint,
-            game: Mutex::new(None),
-            gossip_tx: Mutex::new(gossip_tx),
+            game: RwLock::new(None),
+            gossip_tx: tokio::sync::Mutex::new(gossip_tx),
             matchmaking: Mutex::new(None),
             pool,
         }
@@ -90,7 +92,7 @@ impl IrohGameManagerState {
         &self,
         message: AnnounceGameMessage,
     ) -> anyhow::Result<()> {
-        let matchmaking = &mut *self.matchmaking.lock().await;
+        let matchmaking = &mut *self.matchmaking.lock();
         let matchmaking_state: &mut MatchmakingState = match matchmaking.as_mut() {
             Some(value) => value,
 
@@ -121,7 +123,7 @@ impl IrohGameManagerState {
         message: AnnounceMatchmakingMessage,
     ) -> anyhow::Result<()> {
         let (host_addr, state) = {
-            let game = &mut *self.game.lock().await;
+            let game = &*self.game.read();
             let game = match game.as_ref() {
                 Some(value) => value,
                 // Not in a game
@@ -158,7 +160,7 @@ impl IrohGameManagerState {
         // Initialize our rule set and return channel
         {
             let rules: RuleSet = RuleSet::new(rules.clone());
-            let value = &mut *self.matchmaking.lock().await;
+            let value = &mut *self.matchmaking.lock();
             *value = Some(MatchmakingState {
                 target_rules: rules,
                 notifier: Some(tx),
@@ -171,24 +173,21 @@ impl IrohGameManagerState {
     }
 
     /// Clears the matchmaking state to stop accepting matches
-    pub async fn cancel_matchmaking(&self) {
-        let value = &mut *self.matchmaking.lock().await;
+    pub fn cancel_matchmaking(&self) {
+        let value = &mut *self.matchmaking.lock();
         *value = None;
     }
 
     /// Sets the active [IrohGame] instance returning the guarded value
-    pub async fn set_game(&self, game: IrohGame) -> MappedMutexGuard<'_, IrohGame> {
-        let value = self.game.lock().await;
-        MutexGuard::map(value, |guard| guard.insert(game))
+    pub fn set_game(&self, game: IrohGame) -> MappedRwLockWriteGuard<'_, IrohGame> {
+        let value = self.game.write();
+        RwLockWriteGuard::map(value, |guard| guard.insert(game))
     }
 
     /// Forwards a game manager message received over the network through the
     /// game event channel
-    pub async fn forward_game_manager_event(
-        &self,
-        game_event: GameManagerEvent,
-    ) -> anyhow::Result<()> {
-        let game = &mut *self.game.lock().await;
+    pub fn forward_game_manager_event(&self, game_event: GameManagerEvent) -> anyhow::Result<()> {
+        let game = &*self.game.read();
         let game = match game {
             Some(game) => game,
             None => anyhow::bail!("no active game"),
@@ -201,13 +200,13 @@ impl IrohGameManagerState {
     }
 
     /// Attempts to accept an actor into the game (Host only)
-    pub async fn try_accept_actor(
+    pub fn try_accept_actor(
         &self,
         addr: EndpointId,
-        actor: GameProtocolActorRef,
+        actor: GameProtocolActorWriteRef,
         user: MinimalUserDto,
     ) -> anyhow::Result<IrohGameActorAcceptOutcome> {
-        let game = &mut *self.game.lock().await;
+        let game = &mut *self.game.write();
         let game = match game.as_mut() {
             Some(value) => value,
             None => {
@@ -338,9 +337,16 @@ impl IrohGameManagerState {
 
         // Transfer the host connection to an actor
         let msg_tx = create_game_protocol_actor_writer(write);
-        let actor = GameProtocolActor::new(host_connection, read, msg_tx, self.clone());
-        let actor_ref = actor.actor_ref.clone();
-        actor.start();
+        let host_actor = GameProtocolActor::new(
+            host_connection,
+            read,
+            msg_tx,
+            self.clone(),
+            // Player is index 0 because they are the host actor
+            Some(0),
+        );
+        let host_msg_tx = host_actor.msg_tx.clone();
+        host_actor.start();
 
         let players = game_joined
             .players
@@ -353,8 +359,9 @@ impl IrohGameManagerState {
 
         let game = PlayerIrohGame {
             event_tx,
+            current_slot: game_joined.index,
             host_addr: game_message.host,
-            host_actor: actor_ref,
+            host_actor: host_msg_tx,
             players,
         };
 
@@ -379,9 +386,7 @@ impl IrohGameManagerState {
             .try_establish_game_client(user.clone(), event_tx, message)
             .await
             .context("failed to establish game from matchmaking")?;
-        {
-            _ = self.set_game(game).await;
-        }
+        _ = self.set_game(game);
 
         // TODO: Publish game matchmaking complete and send setup events
         Ok(())
@@ -427,7 +432,7 @@ impl IrohGameManagerState {
             let setup_event = game.create_setup_event(GameSetupEventContext::Created);
             game.emit_game_event_to_self(GameManagerEvent::GameSetup(setup_event))?;
 
-            let mut game = self.set_game(IrohGame::Host(game)).await;
+            let mut game = self.set_game(IrohGame::Host(game));
             let game = game
                 .ensure_host_mut()
                 .context("game somehow became non host game immediately after being set")?;

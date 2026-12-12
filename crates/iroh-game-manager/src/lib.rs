@@ -5,9 +5,13 @@ use crate::{
     state::IrohGameManagerState,
     tunnel_forwarder::forward_tunnel_messages,
 };
+use distributed_topic_tracker::{
+    AutoDiscoveryGossip, GossipReceiver, GossipSender, RecordPublisher,
+};
+use ed25519_dalek::SigningKey;
 use futures::StreamExt;
 use iroh::{Endpoint, endpoint::presets, protocol::Router};
-use iroh_gossip::{Gossip, GossipReceiver, Message};
+use iroh_gossip::{Gossip, Message};
 use parking_lot::{MappedRwLockWriteGuard, RwLockWriteGuard};
 use pocket_relay_desktop_local_socket_tunnel::SocketTunnelPoolOwner;
 use pocket_relay_desktop_services::{
@@ -44,11 +48,26 @@ impl IrohGameManager {
         let endpoint = Endpoint::builder(presets::N0).bind().await?;
         tracing::debug!("iroh endpoint established: {}", endpoint.id());
 
+        let secret_key = endpoint.secret_key();
+        let signing_key = SigningKey::from_bytes(&secret_key.to_bytes());
+
         // Gossip protocol for matchmaking
         let gossip: Gossip = Gossip::builder().spawn(endpoint.clone());
 
-        let topic = gossip.subscribe(TOPIC_ID, vec![]).await?;
-        let (gossip_tx, gossip_rx) = topic.split();
+        let initial_secret = b"my-initial-secret".to_vec();
+        let record_publisher = RecordPublisher::new(
+            distributed_topic_tracker::TopicId::new(TOPIC_ID),
+            signing_key.clone(),
+            None,
+            initial_secret,
+            distributed_topic_tracker::Config::default(),
+        );
+
+        let topic = gossip
+            .subscribe_and_join_with_auto_discovery_no_wait(record_publisher)
+            .await?;
+        let (gossip_tx, gossip_rx) = topic.split().await?;
+
         let state = Arc::new(IrohGameManagerState::new(
             endpoint.clone(),
             gossip_tx,
@@ -70,15 +89,7 @@ impl IrohGameManager {
     }
 
     async fn handle_gossip_events(mut gossip_rx: GossipReceiver, state: Arc<IrohGameManagerState>) {
-        while let Some(message) = gossip_rx.next().await {
-            let event = match message {
-                Ok(value) => value,
-                Err(error) => {
-                    tracing::error!(?error, "failed to get gossip event");
-                    return;
-                }
-            };
-
+        while let Ok(event) = gossip_rx.next().await {
             match event {
                 iroh_gossip::Event::NeighborUp(public_key) => {
                     tracing::debug!(?public_key, "gossip neighbor up");

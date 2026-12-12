@@ -1,8 +1,8 @@
 use std::{collections::HashMap, sync::Arc};
 
 use anyhow::Context;
+use distributed_topic_tracker::GossipSender;
 use iroh::{Endpoint, EndpointAddr, EndpointId};
-use iroh_gossip::GossipSender;
 use parking_lot::{MappedRwLockWriteGuard, Mutex, RwLock, RwLockWriteGuard};
 use pocket_relay_desktop_local_socket_tunnel::SocketTunnelPool;
 use pocket_relay_desktop_services::{

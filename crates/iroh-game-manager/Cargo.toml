@@ -32,3 +32,6 @@ iroh-gossip = "0.103.0"
 bytes.workspace = true
 postcard = "1.2.0"
 parking_lot.workspace = true
+
+distributed-topic-tracker = "0.3.8"
+ed25519-dalek = "3"

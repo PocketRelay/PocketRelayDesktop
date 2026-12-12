@@ -1,12 +1,10 @@
 use std::collections::HashMap;
 
 use iroh::EndpointAddr;
-use iroh_gossip::TopicId;
 use pocket_relay_desktop_services::models::game_manager::{GameSettings, GameState};
 use serde::{Deserialize, Serialize};
 
-// MD5 hash of "pocket-relay:1" for gossip topic ID
-pub const TOPIC_ID: TopicId = TopicId::from_bytes(*b"cb4bf492f5eb6bb489cc7f2d1e961023");
+pub const TOPIC_ID: &str = "pocket-relay:1";
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type")]

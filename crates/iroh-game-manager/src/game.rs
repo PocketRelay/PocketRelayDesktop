@@ -20,32 +20,48 @@ use crate::{game_protocol::GameProtocolActorRef, game_protocol_codec::GameProtoc
 pub const MAX_PLAYERS: usize = 4;
 
 #[derive(Debug)]
-pub struct IrohGame {
-    /// Whether the current player is the host
-    pub host: bool,
+pub enum IrohGame {
+    Host(HostIrohGame),
+    Player(PlayerIrohGame),
+}
 
-    /// Address to reach the host
-    pub host_addr: EndpointAddr,
+impl IrohGame {
+    pub fn ensure_host(&self) -> anyhow::Result<&HostIrohGame> {
+        match self {
+            IrohGame::Host(game) => Ok(game),
+            _ => anyhow::bail!("not the game host"),
+        }
+    }
 
-    /// The players currently in the game
-    pub players: Vec<IrohGamePlayer>,
+    pub fn ensure_host_mut(&mut self) -> anyhow::Result<&mut HostIrohGame> {
+        match self {
+            IrohGame::Host(game) => Ok(game),
+            _ => anyhow::bail!("not the game host"),
+        }
+    }
 
+    /// Emit an event to self regardless of the game type
+    pub fn emit_event_to_self(&self, event: GameManagerEvent) -> anyhow::Result<()> {
+        match self {
+            IrohGame::Host(game) => game.emit_game_event_to_self(event),
+            IrohGame::Player(game) => game.emit_event_to_self(event),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct HostIrohGame {
     /// Event sender to send events back to the session
     pub event_tx: mpsc::UnboundedSender<GameManagerEvent>,
-
+    /// Address to reach the host
+    pub host_addr: EndpointAddr,
+    /// The players currently in the game
+    pub players: Vec<IrohGamePlayer>,
     /// State of the game
     pub state: IrohGameState,
 }
 
-impl IrohGame {
-    pub fn ensure_is_host(&self) -> anyhow::Result<()> {
-        if !self.host {
-            anyhow::bail!("only the host can alter the game");
-        }
-
-        Ok(())
-    }
-
+impl HostIrohGame {
     pub fn check_joinable(&self) -> Result<(), GameIneligibleReason> {
         let full = self.players.len() == MAX_PLAYERS;
         if full {
@@ -111,6 +127,30 @@ impl IrohGame {
                 })
                 .collect(),
         }
+    }
+}
+
+#[derive(Debug)]
+pub struct PlayerIrohGame {
+    /// Event sender to send events back to the session
+    pub event_tx: mpsc::UnboundedSender<GameManagerEvent>,
+
+    /// Address to reach the host
+    pub host_addr: EndpointAddr,
+    /// Actor reference to send messages to the host player
+    pub host_actor: GameProtocolActorRef,
+
+    /// Snapshots of all the players
+    pub players: Vec<IrohGamePlayerSnapshot>,
+}
+
+impl PlayerIrohGame {
+    /// Emits a game event to the self player
+    pub fn emit_event_to_self(&self, event: GameManagerEvent) -> anyhow::Result<()> {
+        self.event_tx
+            .send(event)
+            .context("event channel is closed")?;
+        Ok(())
     }
 }
 
@@ -189,6 +229,8 @@ pub enum GameIneligibleReason {
     DisallowedState,
     #[error("game does not exist")]
     NoGame,
+    #[error("non host player cannot facilitate join")]
+    NotHost,
     #[error("error during join process")]
     Error,
 }

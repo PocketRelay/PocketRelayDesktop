@@ -1,5 +1,5 @@
 use crate::{
-    game::{IrohGame, IrohGamePlayer, IrohGameState},
+    game::IrohGame,
     game_protocol::GameProtocolHandler,
     gossip::{AnnounceGameMessage, GossipMessage, TOPIC_ID},
     state::IrohGameManagerState,
@@ -15,7 +15,7 @@ use pocket_relay_desktop_services::{
     },
     services::game_manager::{
         GameAttributesChangeEvent, GameManagerEvent, GameManagerGame, GameManagerService,
-        GameSettingsChangeEvent, GameSetupEventContext, GameStateChangeEvent, MatchmakingChannel,
+        GameSettingsChangeEvent, GameStateChangeEvent, MatchmakingChannel,
     },
 };
 use std::{collections::HashMap, sync::Arc};
@@ -29,8 +29,6 @@ pub mod gossip;
 pub mod state;
 
 pub struct IrohGameManager {
-    endpoint: Endpoint,
-
     #[allow(unused)]
     router: Router,
 
@@ -55,18 +53,14 @@ impl IrohGameManager {
         ));
 
         // Router for routing protocol connections
-        let router = Router::builder(endpoint.clone())
+        let router = Router::builder(endpoint)
             .accept(iroh_gossip::ALPN, gossip.clone())
             .accept(game_protocol::ALPN, GameProtocolHandler::new(state.clone()))
             .spawn();
 
         tokio::spawn(Self::handle_gossip_events(gossip_rx, state.clone()));
 
-        Ok(Self {
-            endpoint,
-            router,
-            state,
-        })
+        Ok(Self { router, state })
     }
 
     async fn handle_gossip_events(mut gossip_rx: GossipReceiver, state: Arc<IrohGameManagerState>) {
@@ -128,50 +122,15 @@ impl GameManagerService for IrohGameManager {
         attributes: HashMap<String, String>,
         setting: GameSettings,
     ) -> anyhow::Result<GameManagerGame> {
-        let public = setting.contains(GameSettings::OPEN_TO_MATCHMAKING);
         let (event_tx, event_rx) = mpsc::unbounded_channel();
-
-        let host_player = IrohGamePlayer {
-            addr: self.endpoint.id(),
-            actor: None,
-            user: MinimalUserDto {
-                id: user.id,
-                username: user.username,
-            },
+        let user = MinimalUserDto {
+            id: user.id,
+            username: user.username,
         };
 
-        let players = vec![host_player];
-
-        // TODO: Randomly generated seed
-        let seed = 1;
-
-        let game = IrohGame {
-            host: true,
-            host_addr: self.endpoint.addr(),
-            players,
-            event_tx,
-            state: IrohGameState::new(setting, attributes.clone(), seed),
-        };
-
-        let state_snapshot = game.state.clone();
-
-        // Add flow:
-        // - Subscribe the existing player to the added player (Not needed for host, they are already subscribed)
-        // - Notify all players except the joiner of the joining player (Not needed for host, nobody to notify)
-        // - Send the game setup message (Done)
-
-        {
-            let game = &*self.state.set_game(game).await;
-            game.emit_game_event_to_self(GameManagerEvent::GameSetup(
-                game.create_setup_event(GameSetupEventContext::Created),
-            ))?;
-        }
-
-        if public {
-            self.state
-                .announce_match(self.endpoint.addr(), state_snapshot)
-                .await?;
-        }
+        self.state
+            .try_complete_create_game(user, attributes, setting, event_tx)
+            .await?;
 
         Ok(GameManagerGame { events: event_rx })
     }
@@ -216,7 +175,7 @@ impl GameManagerService for IrohGameManager {
         settings: GameSettings,
     ) -> anyhow::Result<()> {
         let game = &mut *self.borrow_game().await?;
-        game.ensure_is_host()?;
+        let game = game.ensure_host_mut()?;
 
         game.state.setting = settings;
         game.emit_game_event(GameManagerEvent::GameSettingsChange(
@@ -232,7 +191,7 @@ impl GameManagerService for IrohGameManager {
         attributes: HashMap<String, String>,
     ) -> anyhow::Result<()> {
         let game = &mut *self.borrow_game().await?;
-        game.ensure_is_host()?;
+        let game = game.ensure_host_mut()?;
 
         game.state.attributes = attributes.clone();
         game.emit_game_event(GameManagerEvent::GameAttributesChange(
@@ -244,7 +203,7 @@ impl GameManagerService for IrohGameManager {
 
     async fn set_game_state(&self, _game_id: GameId, state: GameState) -> anyhow::Result<()> {
         let game = &mut *self.borrow_game().await?;
-        game.ensure_is_host()?;
+        let game = game.ensure_host_mut()?;
 
         game.state.state = state;
         game.emit_game_event(GameManagerEvent::GameStateChange(GameStateChangeEvent {
@@ -256,7 +215,7 @@ impl GameManagerService for IrohGameManager {
 
     async fn remove_player(&self, _game_id: GameId, _player_id: UserId) -> anyhow::Result<()> {
         let game = &mut *self.borrow_game().await?;
-        game.ensure_is_host()?;
+        let _game = game.ensure_host_mut()?;
 
         // TODO: Update tracked game state and notify peers
         Ok(())
@@ -264,7 +223,7 @@ impl GameManagerService for IrohGameManager {
 
     async fn add_admin_player(&self, _game_id: GameId, _player_id: UserId) -> anyhow::Result<()> {
         let game = &mut *self.borrow_game().await?;
-        game.ensure_is_host()?;
+        let _game = game.ensure_host_mut()?;
 
         // TODO: Update tracked game state and notify peers
         Ok(())

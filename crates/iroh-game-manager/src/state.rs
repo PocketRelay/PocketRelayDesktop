@@ -1,11 +1,11 @@
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use anyhow::Context;
 use iroh::{Endpoint, EndpointAddr, EndpointId};
 use iroh_gossip::GossipSender;
 use pocket_relay_desktop_local_socket_tunnel::SocketTunnelPool;
 use pocket_relay_desktop_services::{
-    models::{game_rules::RuleSet, users::MinimalUserDto},
+    models::{game_manager::GameSettings, game_rules::RuleSet, users::MinimalUserDto},
     services::game_manager::{
         AddUserSubscriptionEvent, GameManagerEvent, GameSetupEventContext, PlayerJoiningEvent,
         UserSubscriptionData, UserSubscriptionUpdateEvent,
@@ -16,8 +16,9 @@ use tokio_util::codec::{FramedRead, FramedWrite};
 
 use crate::{
     game::{
-        GameIneligibleReason, IrohGame, IrohGameActorAcceptOutcome, IrohGameActorAccepted,
-        IrohGamePlayer, IrohGamePlayerSnapshot, IrohGameState,
+        GameIneligibleReason, HostIrohGame, IrohGame, IrohGameActorAcceptOutcome,
+        IrohGameActorAccepted, IrohGamePlayer, IrohGamePlayerSnapshot, IrohGameState,
+        PlayerIrohGame,
     },
     game_protocol::{self, GameProtocolActor, GameProtocolActorRef, request_response},
     game_protocol_actor::create_game_protocol_actor_writer,
@@ -123,9 +124,13 @@ impl IrohGameManagerState {
             let game = &mut *self.game.lock().await;
             let game = match game.as_ref() {
                 Some(value) => value,
-
                 // Not in a game
                 None => return Ok(()),
+            };
+
+            let game = match game {
+                IrohGame::Host(game) => game,
+                _ => anyhow::bail!("non host game cannot answer matchmaking announcements"),
             };
 
             if game.check_joinable().is_err() {
@@ -135,10 +140,7 @@ impl IrohGameManagerState {
             (game.host_addr.clone(), game.state.clone())
         };
 
-        // TODO: Check that the game is not full before responding to the announcement
-
         let game_rules = RuleSet::new(message.rules);
-
         let matches = game_rules.matches(&state.attributes);
         if matches {
             self.announce_match(host_addr, state).await?;
@@ -192,8 +194,7 @@ impl IrohGameManagerState {
             None => anyhow::bail!("no active game"),
         };
 
-        game.event_tx
-            .send(game_event)
+        game.emit_event_to_self(game_event)
             .context("event channel closed")?;
 
         Ok(())
@@ -215,6 +216,14 @@ impl IrohGameManagerState {
                 ));
             }
         };
+        let game = match game {
+            IrohGame::Host(game) => game,
+            _ => {
+                return Ok(IrohGameActorAcceptOutcome::Ineligible(
+                    GameIneligibleReason::NotHost,
+                ));
+            }
+        };
 
         if let Err(error) = game.check_joinable() {
             return Ok(IrohGameActorAcceptOutcome::Ineligible(error));
@@ -233,7 +242,7 @@ impl IrohGameManagerState {
         let slot = index + 1;
 
         // Notify other players of the joining
-        game.emit_game_event_to_others(GameManagerEvent::PlayerJoining(PlayerJoiningEvent {
+        game.emit_game_event(GameManagerEvent::PlayerJoining(PlayerJoiningEvent {
             user: user.clone(),
             slot,
         }))
@@ -327,41 +336,29 @@ impl IrohGameManagerState {
             _ => anyhow::bail!("unexpected message"),
         };
 
-        let mut players: Vec<IrohGamePlayer> = game_joined
+        // Transfer the host connection to an actor
+        let msg_tx = create_game_protocol_actor_writer(write);
+        let actor = GameProtocolActor::new(host_connection, read, msg_tx, self.clone());
+        let actor_ref = actor.actor_ref.clone();
+        actor.start();
+
+        let players = game_joined
             .players
             .into_iter()
-            .map(|player| IrohGamePlayer {
+            .map(|player| IrohGamePlayerSnapshot {
                 addr: player.addr,
                 user: player.user,
-                actor: None,
             })
             .collect();
 
-        // Transfer the host connection to an actor and update the host player
-        if let Some(host) = players.first_mut() {
-            let msg_tx = create_game_protocol_actor_writer(write);
-            let actor = GameProtocolActor::new(host_connection, read, msg_tx, self.clone());
-            let actor_ref = actor.actor_ref.clone();
-
-            actor.start();
-
-            host.actor = Some(actor_ref);
-        }
-
-        let game = IrohGame {
-            host: false,
-            host_addr: game_message.host,
-            players,
+        let game = PlayerIrohGame {
             event_tx,
-            state: IrohGameState {
-                state: game_joined.state,
-                setting: game_joined.setting,
-                attributes: game_joined.attributes,
-                seed: game_joined.seed,
-            },
+            host_addr: game_message.host,
+            host_actor: actor_ref,
+            players,
         };
 
-        Ok(game)
+        Ok(IrohGame::Player(game))
     }
 
     /// Attempts to complete a matchmaking connection from the perspective of the client
@@ -387,6 +384,71 @@ impl IrohGameManagerState {
         }
 
         // TODO: Publish game matchmaking complete and send setup events
+        Ok(())
+    }
+
+    pub async fn try_complete_create_game(
+        &self,
+        user: MinimalUserDto,
+        attributes: HashMap<String, String>,
+        setting: GameSettings,
+        event_tx: mpsc::UnboundedSender<GameManagerEvent>,
+    ) -> anyhow::Result<()> {
+        let public = setting.contains(GameSettings::OPEN_TO_MATCHMAKING);
+
+        let host_player = IrohGamePlayer {
+            addr: self.endpoint.id(),
+            actor: None,
+            user: user.clone(),
+        };
+
+        let players = vec![host_player];
+
+        // TODO: Randomly generated seed
+        let seed = 1;
+
+        let state = IrohGameState::new(setting, attributes.clone(), seed);
+        let game = HostIrohGame {
+            event_tx,
+            host_addr: self.endpoint.addr(),
+            players,
+            state,
+        };
+
+        let state_snapshot = game.state.clone();
+
+        // Add flow:
+        // - Subscribe the existing player to the added player (Not needed for host, they are already subscribed)
+        // - Notify all players except the joiner of the joining player (Not needed for host, nobody to notify)
+        // - Send the game setup message (Done)
+        // - Send updated game notification (Done)
+
+        {
+            let setup_event = game.create_setup_event(GameSetupEventContext::Created);
+            game.emit_game_event_to_self(GameManagerEvent::GameSetup(setup_event))?;
+
+            let mut game = self.set_game(IrohGame::Host(game)).await;
+            let game = game
+                .ensure_host_mut()
+                .context("game somehow became non host game immediately after being set")?;
+
+            // The update is sent to everyone including the player themselves because
+            // they are subscribed to themselves as part of the login process
+            game.emit_game_event(GameManagerEvent::UserSubscriptionUpdate(
+                UserSubscriptionUpdateEvent {
+                    data: UserSubscriptionData { game: Some(1) },
+                    user,
+                },
+            ))
+            .context("failed to send subscription update")?;
+        }
+
+        // Match is announced to the network
+        if public {
+            self.announce_match(self.endpoint.addr(), state_snapshot)
+                .await?;
+        }
+
         Ok(())
     }
 }

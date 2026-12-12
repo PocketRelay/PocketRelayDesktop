@@ -12,33 +12,29 @@ use crate::models::{
 pub enum GameManagerEvent {
     /// Sent to players upon game setup complete
     GameSetup(GameSetupEvent),
-
-    /// Adds a subscription to a user
-    AddUserSub(AddUserSubEvent),
-
+    /// User subscription has been added
+    AddUserSubscription(AddUserSubscriptionEvent),
+    /// User subscription has been added
+    RemoveUserSubscription(RemoveUserSubscriptionEvent),
+    /// User subscription has observed an update
+    UserSubscriptionUpdate(UserSubscriptionUpdateEvent),
     /// Notifies that a player has begun joining
     PlayerJoining(PlayerJoiningEvent),
 
-    /// Player state change notification
-    PlayerStateChange,
-
-    /// Player join completion notification
-    PlayerJoinComplete,
-
-    /// Player added to the admin list
-    AddAdminPlayer,
-
-    PlayerRemoved,
-
-    RemoveUserSub,
-
-    AdminListChanged,
-
-    GameReportingIdChange,
-
+    /// Game state has changed
     GameStateChange(GameStateChangeEvent),
+    // Game settings have changed
     GameSettingsChange(GameSettingsChangeEvent),
+    // Game attributes have changed
     GameAttributesChange(GameAttributesChangeEvent),
+
+    // TODO: Not implemented
+    PlayerStateChange,
+    PlayerJoinComplete,
+    AddAdminPlayer,
+    PlayerRemoved,
+    AdminListChanged,
+    GameReportingIdChange,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -65,7 +61,26 @@ pub struct GameSetupEventPlayerData {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AddUserSubEvent {}
+pub struct UserSubscriptionData {
+    pub game: Option<GameId>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoveUserSubscriptionEvent {
+    pub user_id: UserId,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AddUserSubscriptionEvent {
+    pub user: MinimalUserDto,
+    pub data: UserSubscriptionData,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UserSubscriptionUpdateEvent {
+    pub user: MinimalUserDto,
+    pub data: UserSubscriptionData,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PlayerJoiningEvent {

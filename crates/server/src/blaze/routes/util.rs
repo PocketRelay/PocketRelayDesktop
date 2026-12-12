@@ -52,7 +52,7 @@ pub async fn handle_post_auth(
         user_sessions::USER_ADDED,
         NotifyUserAdded {
             session_data: UserSessionExtendedData { game: None },
-            user: UserIdentification::from_player(&user),
+            user: UserIdentification::from_user(&user),
         },
     ));
 

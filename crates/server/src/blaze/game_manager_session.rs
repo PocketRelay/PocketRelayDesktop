@@ -9,7 +9,7 @@ use pocket_relay_desktop_services::{
 use tokio::sync::mpsc;
 
 use crate::blaze::{
-    components::game_manager,
+    components::{game_manager, user_sessions},
     models::{
         game_manager::{
             AttributesChange, DatalessContext, GamePlayerData, GameSetupResponse,
@@ -18,6 +18,8 @@ use crate::blaze::{
         util::{
             BlazeSocketAddrV4, IpPairAddress,
             NetworkAddress::{self},
+            NotifyUserAdded, NotifyUserRemoved, NotifyUserUpdated, UserDataFlags,
+            UserIdentification, UserSessionExtendedData, UserSessionExtendedDataUpdate,
         },
     },
     session::SessionLink,
@@ -115,6 +117,54 @@ impl GameManagerSession {
                             reporting_id: event.reporting_id,
                             seed: event.seed,
                             player_data,
+                        },
+                    ));
+                }
+
+                GameManagerEvent::AddUserSubscription(event) => {
+                    // Notify the addition of this user data to the subscriber
+                    self.session.notify(Packet::notify(
+                        user_sessions::COMPONENT,
+                        user_sessions::USER_ADDED,
+                        NotifyUserAdded {
+                            session_data: UserSessionExtendedData {
+                                game: event.data.game,
+                            },
+                            user: UserIdentification::from_player(&event.user),
+                        },
+                    ));
+
+                    // Notify the user that they are now subscribed to this user
+                    self.session.notify(Packet::notify(
+                        user_sessions::COMPONENT,
+                        user_sessions::USER_UPDATED,
+                        NotifyUserUpdated {
+                            flags: UserDataFlags::SUBSCRIBED | UserDataFlags::ONLINE,
+                            player_id: event.user.id,
+                        },
+                    ));
+                }
+
+                GameManagerEvent::RemoveUserSubscription(event) => {
+                    // Notify the subscriber they've removed the user subscription
+                    self.session.notify(Packet::notify(
+                        user_sessions::COMPONENT,
+                        user_sessions::USER_REMOVED,
+                        NotifyUserRemoved {
+                            player_id: event.user_id,
+                        },
+                    ))
+                }
+
+                GameManagerEvent::UserSubscriptionUpdate(event) => {
+                    self.session.notify(Packet::notify(
+                        user_sessions::COMPONENT,
+                        user_sessions::USER_SESSION_EXTENDED_DATA_UPDATE,
+                        UserSessionExtendedDataUpdate {
+                            user_id: event.user.id,
+                            data: UserSessionExtendedData {
+                                game: event.data.game,
+                            },
                         },
                     ));
                 }

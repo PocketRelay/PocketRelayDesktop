@@ -2,7 +2,10 @@ use std::{borrow::Cow, net::Ipv4Addr, sync::Arc};
 
 use bitflags::bitflags;
 use pocket_relay_desktop_blaze_networking::BlazeError;
-use pocket_relay_desktop_services::models::users::{UserDto, UserId};
+use pocket_relay_desktop_services::models::{
+    game_manager::GameId,
+    users::{MinimalUserDto, UserDto, UserId},
+};
 use serde::Serialize;
 use tdf::{ObjectId, TdfDeserialize, TdfDeserializeOwned, TdfMap, TdfSerialize, TdfType, TdfTyped};
 
@@ -334,7 +337,50 @@ pub struct UserSessionExtendedData {
     /// Networking data for the session
     // pub net: Arc<NetData>,
     /// ID of the game the player is in (if present)
-    pub game: Option<u32>,
+    pub game: Option<GameId>,
+}
+
+impl TdfSerialize for UserSessionExtendedData {
+    fn serialize<S: tdf::TdfSerializer>(&self, w: &mut S) {
+        const DMAP_LEADERBOARD_N7_RATING: u32 = 0x70001;
+        // TODO: Maybe actually load this value
+        const DMAP_LEADERBOARD_N7_RATING_VALUE: u32 = 100;
+
+        w.group_body(|w| {
+            // Network address
+            w.tag_ref(b"ADDR", &NetworkAddress::Default);
+            // Best ping site alias
+            w.tag_str(b"BPS", PING_SITE_ALIAS);
+            // Country
+            w.tag_str_empty(b"CTY");
+            // Client data
+            w.tag_var_int_list_empty(b"CVAR");
+            // Data map (Custom player data integer keyed)
+            w.tag_map_tuples(
+                b"DMAP",
+                &[
+                    // The players n7 rating
+                    (DMAP_LEADERBOARD_N7_RATING, DMAP_LEADERBOARD_N7_RATING_VALUE),
+                ],
+            );
+            // Hardware flags
+            // w.tag_owned(b"HWFG", self.net.hardware_flags.bits());
+            w.tag_owned(b"HWFG", 0);
+            // Ping server latency list
+            // w.tag_list_slice(b"PSLM", &self.net.ping_site_latency);
+            w.tag_list_empty(b"PSLM", TdfType::VarInt);
+            // Quality of service data
+            // w.tag_ref(b"QDAT", &self.net.qos);
+            w.tag_ref(b"QDAT", &QosNetworkData::default());
+            // User info attributes
+            w.tag_owned(b"UATT", 0u8);
+
+            if let Some(game) = self.game {
+                // Blaze object ID list
+                w.tag_list_slice(b"ULST", &[ObjectId::new(GAME_TYPE, game as u64)]);
+            }
+        });
+    }
 }
 
 /// Structure for storing extended network data
@@ -420,54 +466,6 @@ impl Default for BlazeSocketAddrV4 {
     }
 }
 
-impl TdfSerialize for UserSessionExtendedData {
-    fn serialize<S: tdf::TdfSerializer>(&self, w: &mut S) {
-        const DMAP_LEADERBOARD_N7_RATING: u32 = 0x70001;
-        // TODO: Maybe actually load this value
-        const DMAP_LEADERBOARD_N7_RATING_VALUE: u32 = 100;
-
-        w.group_body(|w| {
-            // Network address
-            w.tag_ref(b"ADDR", &NetworkAddress::Default);
-            // Best ping site alias
-            w.tag_str(b"BPS", PING_SITE_ALIAS);
-            // Country
-            w.tag_str_empty(b"CTY");
-            // Client data
-            w.tag_var_int_list_empty(b"CVAR");
-            // Data map (Custom player data integer keyed)
-            w.tag_map_tuples(
-                b"DMAP",
-                &[
-                    // The players n7 rating
-                    (DMAP_LEADERBOARD_N7_RATING, DMAP_LEADERBOARD_N7_RATING_VALUE),
-                ],
-            );
-            // Hardware flags
-            // w.tag_owned(b"HWFG", self.net.hardware_flags.bits());
-            w.tag_owned(b"HWFG", 0);
-            // Ping server latency list
-            // w.tag_list_slice(b"PSLM", &self.net.ping_site_latency);
-            w.tag_list_empty(b"PSLM", TdfType::VarInt);
-            // Quality of service data
-            // w.tag_ref(b"QDAT", &self.net.qos);
-            w.tag_ref(
-                b"QDAT",
-                &QosNetworkData {
-                    ..Default::default()
-                },
-            );
-            // User info attributes
-            w.tag_owned(b"UATT", 0u8);
-
-            if let Some(game) = self.game {
-                // Blaze object ID list
-                w.tag_list_slice(b"ULST", &[ObjectId::new(GAME_TYPE, game as u64)]);
-            }
-        });
-    }
-}
-
 #[derive(TdfTyped)]
 #[tdf(group)]
 pub struct UserIdentification<'a> {
@@ -476,7 +474,14 @@ pub struct UserIdentification<'a> {
 }
 
 impl<'a> UserIdentification<'a> {
-    pub fn from_player(player: &'a UserDto) -> Self {
+    pub fn from_player(player: &'a MinimalUserDto) -> Self {
+        Self {
+            id: player.id,
+            name: &player.username,
+        }
+    }
+
+    pub fn from_user(player: &'a UserDto) -> Self {
         Self {
             id: player.id,
             name: &player.username,
@@ -548,4 +553,12 @@ pub struct NotifyUserUpdated {
     /// The ID of the updated user
     #[tdf(tag = "ID")]
     pub player_id: UserId,
+}
+
+#[derive(TdfSerialize)]
+pub struct UserSessionExtendedDataUpdate {
+    #[tdf(tag = "DATA")]
+    pub data: UserSessionExtendedData,
+    #[tdf(tag = "USID")]
+    pub user_id: UserId,
 }

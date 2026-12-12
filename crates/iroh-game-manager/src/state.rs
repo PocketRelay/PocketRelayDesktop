@@ -6,7 +6,10 @@ use iroh_gossip::GossipSender;
 use pocket_relay_desktop_local_socket_tunnel::SocketTunnelPool;
 use pocket_relay_desktop_services::{
     models::{game_rules::RuleSet, users::MinimalUserDto},
-    services::game_manager::{GameManagerEvent, GameSetupEventContext, PlayerJoiningEvent},
+    services::game_manager::{
+        AddUserSubscriptionEvent, GameManagerEvent, GameSetupEventContext, PlayerJoiningEvent,
+        UserSubscriptionData, UserSubscriptionUpdateEvent,
+    },
 };
 use tokio::sync::{MappedMutexGuard, Mutex, MutexGuard, mpsc, oneshot};
 use tokio_util::codec::{FramedRead, FramedWrite};
@@ -333,16 +336,37 @@ impl IrohGameManagerState {
             let game = &*self.set_game(game).await;
             let slot = game.players.len();
 
+            // Notif
+            game.emit_game_event_to_others(GameManagerEvent::AddUserSubscription(
+                AddUserSubscriptionEvent {
+                    data: UserSubscriptionData { game: None },
+                    user: user.clone(),
+                },
+            ))
+            .context("failed to notify user subscription")?;
+
+            // Notify other players of the joining
             game.emit_game_event_to_others(GameManagerEvent::PlayerJoining(PlayerJoiningEvent {
-                user,
+                user: user.clone(),
                 slot,
             }))
             .context("failed to notify player joining")?;
 
+            // Notify the game setup event
             game.emit_game_event(GameManagerEvent::GameSetup(
                 game.create_setup_event(GameSetupEventContext::Matchmaking),
             ))
             .context("failed to send game setup")?;
+
+            // The update is sent to everyone including the player themselves because
+            // they are subscribed to themselves as part of the login process
+            game.emit_game_event(GameManagerEvent::UserSubscriptionUpdate(
+                UserSubscriptionUpdateEvent {
+                    data: UserSubscriptionData { game: Some(1) },
+                    user,
+                },
+            ))
+            .context("failed to send subscription update")?;
         }
 
         // TODO: Publish game matchmaking complete and send setup events

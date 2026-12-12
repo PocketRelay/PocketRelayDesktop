@@ -1,6 +1,9 @@
-use std::{collections::HashMap, sync::Arc};
-
-use anyhow::Context;
+use crate::{
+    game::{IrohGame, IrohGamePlayer, IrohGameState},
+    game_protocol::GameProtocolHandler,
+    gossip::{AnnounceGameMessage, GossipMessage, TOPIC_ID},
+    state::IrohGameManagerState,
+};
 use futures::StreamExt;
 use iroh::{Endpoint, endpoint::presets, protocol::Router};
 use iroh_gossip::{Gossip, GossipReceiver, Message};
@@ -13,17 +16,10 @@ use pocket_relay_desktop_services::{
     services::game_manager::{
         GameAttributesChangeEvent, GameManagerEvent, GameManagerGame, GameManagerService,
         GameSettingsChangeEvent, GameSetupEventContext, GameStateChangeEvent, MatchmakingChannel,
-        PlayerJoiningEvent,
     },
 };
+use std::{collections::HashMap, sync::Arc};
 use tokio::sync::{MappedMutexGuard, MutexGuard, mpsc, oneshot};
-
-use crate::{
-    game::{IrohGame, IrohGamePlayer, IrohGameState},
-    game_protocol::GameProtocolHandler,
-    gossip::{AnnounceGameMessage, GossipMessage, TOPIC_ID},
-    state::IrohGameManagerState,
-};
 
 pub mod game;
 pub mod game_protocol;
@@ -160,9 +156,9 @@ impl GameManagerService for IrohGameManager {
         let state_snapshot = game.state.clone();
 
         // Add flow:
-        // - Subscribe the existing player to the added player
-        // - Notify all players except the joiner of the joining player
-        // - Send the game setup message
+        // - Subscribe the existing player to the added player (Not needed for host, they are already subscribed)
+        // - Notify all players except the joiner of the joining player (Not needed for host, nobody to notify)
+        // - Send the game setup message (Done)
 
         {
             let game = &*self.state.set_game(game).await;
@@ -199,7 +195,7 @@ impl GameManagerService for IrohGameManager {
         let state = self.state.clone();
         tokio::spawn(async move {
             if let Err(error) = state
-                .try_complete_matchmaking_connect(user, event_tx, rx)
+                .try_complete_matchmaking_client(user, event_tx, rx)
                 .await
             {
                 tracing::error!(?error, "failed to complete matchmaking");

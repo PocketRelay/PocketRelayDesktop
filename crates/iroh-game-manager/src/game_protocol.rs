@@ -10,6 +10,7 @@ use tokio::{select, sync::mpsc, task::AbortHandle};
 use tokio_util::codec::{FramedRead, FramedWrite};
 
 use crate::{
+    game::{GameIneligibleReason, IrohGameActorAcceptOutcome},
     game_protocol_actor::{GameProtocolActorWriteRef, create_game_protocol_actor_writer},
     game_protocol_codec::{
         GameProtocolCodec, GameProtocolMessage, GameProtocolMessageJoinFailed,
@@ -156,7 +157,7 @@ impl GameProtocolActor {
                     )
                     .await
                 {
-                    Ok(accepted) => {
+                    Ok(IrohGameActorAcceptOutcome::Accepted(accepted)) => {
                         self.player_index = Some(accepted.index);
                         self.msg_tx
                             .send(GameProtocolMessage::Joined(GameProtocolMessageJoined {
@@ -176,11 +177,21 @@ impl GameProtocolActor {
                             }))
                             .context("connection closed")?;
                     }
-                    Err(reason) => {
-                        tracing::error!(?reason, "failed to accept actor");
+                    Ok(IrohGameActorAcceptOutcome::Ineligible(reason)) => {
+                        tracing::warn!(?reason, "failed to accept actor (ineligible)");
                         self.msg_tx
                             .send(GameProtocolMessage::JoinFailed(
                                 GameProtocolMessageJoinFailed { reason },
+                            ))
+                            .context("connection closed")?;
+                    }
+                    Err(error) => {
+                        tracing::error!(?error, "failed to accept actor (error)");
+                        self.msg_tx
+                            .send(GameProtocolMessage::JoinFailed(
+                                GameProtocolMessageJoinFailed {
+                                    reason: GameIneligibleReason::Error,
+                                },
                             ))
                             .context("connection closed")?;
                     }

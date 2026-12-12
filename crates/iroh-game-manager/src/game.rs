@@ -115,6 +115,12 @@ impl IrohGame {
 }
 
 #[derive(Debug, Clone)]
+pub enum IrohGameActorAcceptOutcome {
+    Accepted(IrohGameActorAccepted),
+    Ineligible(GameIneligibleReason),
+}
+
+#[derive(Debug, Clone)]
 pub struct IrohGameActorAccepted {
     pub index: usize,
     pub state: IrohGameState,
@@ -154,6 +160,19 @@ pub struct IrohGamePlayer {
     pub user: MinimalUserDto,
 }
 
+impl IrohGamePlayer {
+    /// Emits an event to the player
+    pub fn emit_game_event(&self, event: GameManagerEvent) -> anyhow::Result<()> {
+        if let Some(actor) = self.actor.as_ref() {
+            // Handle a client has lost connection
+            _ = actor
+                .tx
+                .send(GameProtocolMessage::GameManagerEvent(event.clone()));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct IrohGamePlayerSnapshot {
     /// Address of the player
@@ -162,7 +181,7 @@ pub struct IrohGamePlayerSnapshot {
     pub user: MinimalUserDto,
 }
 
-#[derive(Debug, Error, Serialize, Deserialize)]
+#[derive(Debug, Clone, Error, Serialize, Deserialize)]
 pub enum GameIneligibleReason {
     #[error("game is full")]
     Full,
@@ -170,4 +189,6 @@ pub enum GameIneligibleReason {
     DisallowedState,
     #[error("game does not exist")]
     NoGame,
+    #[error("error during join process")]
+    Error,
 }

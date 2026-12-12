@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use anyhow::Context;
-use iroh::{Endpoint, EndpointAddr, EndpointId, endpoint::presets::Minimal};
+use iroh::{Endpoint, EndpointAddr, EndpointId};
 use iroh_gossip::GossipSender;
 use pocket_relay_desktop_local_socket_tunnel::SocketTunnelPool;
 use pocket_relay_desktop_services::{
@@ -16,8 +16,8 @@ use tokio_util::codec::{FramedRead, FramedWrite};
 
 use crate::{
     game::{
-        GameIneligibleReason, IrohGame, IrohGameActorAccepted, IrohGamePlayer,
-        IrohGamePlayerSnapshot, IrohGameState,
+        GameIneligibleReason, IrohGame, IrohGameActorAcceptOutcome, IrohGameActorAccepted,
+        IrohGamePlayer, IrohGamePlayerSnapshot, IrohGameState,
     },
     game_protocol::{self, GameProtocolActor, GameProtocolActorRef, request_response},
     game_protocol_actor::create_game_protocol_actor_writer,
@@ -205,21 +205,71 @@ impl IrohGameManagerState {
         addr: EndpointId,
         actor: GameProtocolActorRef,
         user: MinimalUserDto,
-    ) -> Result<IrohGameActorAccepted, GameIneligibleReason> {
+    ) -> anyhow::Result<IrohGameActorAcceptOutcome> {
         let game = &mut *self.game.lock().await;
         let game = match game.as_mut() {
             Some(value) => value,
-            None => return Err(GameIneligibleReason::NoGame),
+            None => {
+                return Ok(IrohGameActorAcceptOutcome::Ineligible(
+                    GameIneligibleReason::NoGame,
+                ));
+            }
         };
 
-        game.check_joinable()?;
+        if let Err(error) = game.check_joinable() {
+            return Ok(IrohGameActorAcceptOutcome::Ineligible(error));
+        }
+
+        // Notify all existing players of the new player who has no game
+        game.emit_game_event(GameManagerEvent::AddUserSubscription(
+            AddUserSubscriptionEvent {
+                data: UserSubscriptionData { game: None },
+                user: user.clone(),
+            },
+        ))
+        .context("failed to notify user subscription")?;
 
         let index = game.players.len();
+        let slot = index + 1;
+
+        // Notify other players of the joining
+        game.emit_game_event_to_others(GameManagerEvent::PlayerJoining(PlayerJoiningEvent {
+            user: user.clone(),
+            slot,
+        }))
+        .context("failed to notify player joining")?;
+
         game.players.push(IrohGamePlayer {
             addr,
             actor: Some(actor),
-            user,
+            user: user.clone(),
         });
+
+        let added_player = game
+            .players
+            .get(index)
+            .context("freshly inserted player doesn't exist")?;
+
+        // Notify the game setup event to the added player
+        added_player
+            .emit_game_event(GameManagerEvent::GameSetup(
+                game.create_setup_event(GameSetupEventContext::Matchmaking),
+            ))
+            .context("failed to send game setup")?;
+
+        // The update is sent to everyone including the player themselves because
+        // they are subscribed to themselves as part of the login process
+        game.emit_game_event(GameManagerEvent::UserSubscriptionUpdate(
+            UserSubscriptionUpdateEvent {
+                data: UserSubscriptionData { game: Some(1) },
+                user,
+            },
+        ))
+        .context("failed to send subscription update")?;
+
+        // - Send add user subs to subscribe all existing players to the new player (Done)
+        // - Notify all other players of join (Done)
+        // - Send game setup message (Done)
 
         let state = game.state.clone();
         let players = game
@@ -231,15 +281,18 @@ impl IrohGameManagerState {
             })
             .collect();
 
-        Ok(IrohGameActorAccepted {
-            index,
-            state,
-            players,
-        })
+        Ok(IrohGameActorAcceptOutcome::Accepted(
+            IrohGameActorAccepted {
+                index,
+                state,
+                players,
+            },
+        ))
     }
 
     /// Attempts to establish a joined slot in a game to construct a game instance
-    pub async fn try_establish_game(
+    ///
+    pub async fn try_establish_game_client(
         self: &Arc<Self>,
         user: MinimalUserDto,
         event_tx: mpsc::UnboundedSender<GameManagerEvent>,
@@ -250,7 +303,10 @@ impl IrohGameManagerState {
             .connect(game_message.host.clone(), game_protocol::ALPN)
             .await?;
 
-        let (write, read) = host_connection.accept_bi().await.unwrap();
+        let (write, read) = host_connection
+            .accept_bi()
+            .await
+            .context("failed to accept host bi directional connection")?;
 
         let mut read = FramedRead::new(read, GameProtocolCodec);
         let mut write = FramedWrite::new(write, GameProtocolCodec);
@@ -308,8 +364,8 @@ impl IrohGameManagerState {
         Ok(game)
     }
 
-    /// Attempts to complete a matchmaking connection
-    pub async fn try_complete_matchmaking_connect(
+    /// Attempts to complete a matchmaking connection from the perspective of the client
+    pub async fn try_complete_matchmaking_client(
         self: &Arc<Self>,
         user: MinimalUserDto,
         event_tx: mpsc::UnboundedSender<GameManagerEvent>,
@@ -323,50 +379,11 @@ impl IrohGameManagerState {
         };
 
         let game = self
-            .try_establish_game(user.clone(), event_tx, message)
+            .try_establish_game_client(user.clone(), event_tx, message)
             .await
             .context("failed to establish game from matchmaking")?;
-
-        // TODO Flow:
-        // - Send add user subs to subscribe all existing players to the new player
-        // - Notify all other players of join (Done)
-        // - Send game setup message (Done)
-
         {
-            let game = &*self.set_game(game).await;
-            let slot = game.players.len();
-
-            // Notif
-            game.emit_game_event_to_others(GameManagerEvent::AddUserSubscription(
-                AddUserSubscriptionEvent {
-                    data: UserSubscriptionData { game: None },
-                    user: user.clone(),
-                },
-            ))
-            .context("failed to notify user subscription")?;
-
-            // Notify other players of the joining
-            game.emit_game_event_to_others(GameManagerEvent::PlayerJoining(PlayerJoiningEvent {
-                user: user.clone(),
-                slot,
-            }))
-            .context("failed to notify player joining")?;
-
-            // Notify the game setup event
-            game.emit_game_event(GameManagerEvent::GameSetup(
-                game.create_setup_event(GameSetupEventContext::Matchmaking),
-            ))
-            .context("failed to send game setup")?;
-
-            // The update is sent to everyone including the player themselves because
-            // they are subscribed to themselves as part of the login process
-            game.emit_game_event(GameManagerEvent::UserSubscriptionUpdate(
-                UserSubscriptionUpdateEvent {
-                    data: UserSubscriptionData { game: Some(1) },
-                    user,
-                },
-            ))
-            .context("failed to send subscription update")?;
+            _ = self.set_game(game).await;
         }
 
         // TODO: Publish game matchmaking complete and send setup events

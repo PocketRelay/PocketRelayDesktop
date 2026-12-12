@@ -12,7 +12,8 @@ use crate::blaze::{
     components::game_manager,
     models::{
         game_manager::{
-            DatalessContext, GamePlayerData, GameSetupResponse, MatchmakingResult, PlayerState,
+            AttributesChange, DatalessContext, GamePlayerData, GameSetupResponse,
+            MatchmakingResult, PlayerState, SettingChange, StateChange,
         },
         util::{
             BlazeSocketAddrV4, IpPairAddress,
@@ -119,9 +120,34 @@ impl GameManagerSession {
                     ));
                 }
 
-                GameManagerEvent::GameStateChange(game_state_change_event) => {}
-                GameManagerEvent::GameSettingsChange(game_settings_change_event) => {}
-                GameManagerEvent::GameAttributesChange(game_attributes_change_event) => {}
+                GameManagerEvent::GameStateChange(event) => {
+                    self.session.notify(Packet::notify(
+                        game_manager::COMPONENT,
+                        game_manager::GAME_STATE_CHANGE,
+                        StateChange {
+                            id: 1,
+                            state: event.state,
+                        },
+                    ));
+                }
+                GameManagerEvent::GameSettingsChange(event) => {
+                    self.session.notify(Packet::notify(
+                        game_manager::COMPONENT,
+                        game_manager::GAME_SETTINGS_CHANGE,
+                        SettingChange {
+                            id: 1,
+                            settings: event.settings,
+                        },
+                    ));
+                }
+                GameManagerEvent::GameAttributesChange(event) => {
+                    let attributes = event.attributes.into_iter().collect();
+                    self.session.notify(Packet::notify(
+                        game_manager::COMPONENT,
+                        game_manager::GAME_ATTRIB_CHANGE,
+                        AttributesChange { id: 1, attributes },
+                    ));
+                }
                 _ => {}
             }
         }
